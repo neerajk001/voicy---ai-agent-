@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+.git
+.next
+**/.next
+dist
+**/dist
+.turbo
+**/.turbo
+coverage
+*.log
+.env
+.env.*
+!.env.example
+packages/database/.env
+docs

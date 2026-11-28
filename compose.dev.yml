@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: voice
+      POSTGRES_PASSWORD: voice
+      POSTGRES_DB: voice_studio
+    ports:
+      - '127.0.0.1:5435:5432'
+    volumes:
+      - voice_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U voice -d voice_studio']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  voice_pgdata:

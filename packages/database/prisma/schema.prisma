@@ -1,0 +1,209 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid()) @db.Uuid
+  clerkId   String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  agents Agent[]
+}
+
+model Agent {
+  id                String    @id @default(uuid()) @db.Uuid
+  ownerId           String    @db.Uuid
+  name              String    @db.VarChar(80)
+  draftConfig       Json      @db.JsonB
+  publicSlug        String?   @unique @db.VarChar(64)
+  publishedConfig   Json?     @db.JsonB
+  publishedRevision Int       @default(0)
+  publishedAt       DateTime? @db.Timestamptz(3)
+  archivedAt        DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+
+  owner    User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  sessions Session[]
+
+  slots        Slot[]
+  appointments Appointment[]
+
+  @@index([ownerId, archivedAt])
+}
+
+enum SessionMode {
+  PRIVATE
+  PUBLIC
+}
+
+enum SessionStatus {
+  ACTIVE
+  ENDED
+  EXPIRED
+  REVOKED
+}
+
+model Session {
+  id             String        @id @default(uuid()) @db.Uuid
+  agentId        String        @db.Uuid
+  mode           SessionMode
+  configSnapshot Json          @db.JsonB
+  configRevision Int
+  status         SessionStatus @default(ACTIVE)
+  tokenHash      String?       @unique
+  consentAt      DateTime      @db.Timestamptz(3)
+  noticeVersion  String        @db.VarChar(16)
+  expiresAt      DateTime      @db.Timestamptz(3)
+  endedAt        DateTime?     @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(3)
+
+  agent Agent @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  turns Turn[]
+
+  offers BookingOffer[]
+
+  @@index([agentId, createdAt])
+}
+
+enum TurnInputKind {
+  AUDIO
+  TEXT
+}
+
+enum TurnStatus {
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+model Turn {
+  id                 String        @id @default(uuid()) @db.Uuid
+  sessionId          String        @db.Uuid
+  clientTurnId       String        @db.Uuid
+  inputHash          String        @db.VarChar(64)
+  inputKind          TurnInputKind
+  inputText          String?
+  replyText          String?
+  status             TurnStatus    @default(PROCESSING)
+  errorCode          String?       @db.VarChar(64)
+  startedAt          DateTime      @default(now()) @db.Timestamptz(3)
+  finishedAt         DateTime?     @db.Timestamptz(3)
+  leaseUntil         DateTime      @db.Timestamptz(3)
+  sttMs              Int?
+  llmMs              Int?
+  toolMs             Int?
+  backendMs          Int?
+  inputTokens        Int?
+  outputTokens       Int?
+  estimatedCostMicros BigInt?
+
+  session        Session         @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  toolExecutions ToolExecution[]
+
+  offers BookingOffer[]
+
+  @@unique([sessionId, clientTurnId])
+  @@index([sessionId, startedAt])
+}
+
+model ToolExecution {
+  id             String    @id @default(uuid()) @db.Uuid
+  turnId         String    @db.Uuid
+  providerCallId String
+  toolName       String
+  safeArguments  Json      @db.JsonB
+  safeResult     Json?     @db.JsonB
+  status         String    @db.VarChar(16)
+  durationMs     Int
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  turn Turn @relation(fields: [turnId], references: [id], onDelete: Cascade)
+
+  @@unique([turnId, providerCallId])
+  @@index([turnId])
+}
+
+model UsageBucket {
+  id             String   @id @default(uuid()) @db.Uuid
+  scopeKey       String   @db.VarChar(128)
+  windowStart    DateTime @db.Timestamptz(3)
+  windowKind     String   @db.VarChar(16)
+  turns          Int      @default(0)
+  reservedMicros BigInt   @default(0)
+  actualMicros   BigInt   @default(0)
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([scopeKey, windowKind, windowStart])
+}
+
+
+model Slot {
+  id        String   @id @default(uuid()) @db.Uuid
+  agentId   String   @db.Uuid
+  startsAt  DateTime @db.Timestamptz(3)
+  endsAt    DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  agent        Agent          @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  offers       BookingOffer[]
+  appointments Appointment[]
+
+  @@unique([agentId, startsAt])
+  @@index([agentId, startsAt])
+}
+
+enum OfferStatus {
+  PENDING
+  CONFIRMED
+  EXPIRED
+  DECLINED
+}
+
+model BookingOffer {
+  id                String      @id @default(uuid()) @db.Uuid
+  sessionId         String      @db.Uuid
+  turnId            String      @db.Uuid
+  slotId            String      @db.Uuid
+  customerName      String      @db.VarChar(80)
+  sandboxReceiptId  String?     @db.Uuid
+  status            OfferStatus @default(PENDING)
+  expiresAt         DateTime    @db.Timestamptz(3)
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  turn    Turn    @relation(fields: [turnId], references: [id], onDelete: Cascade)
+  slot    Slot    @relation(fields: [slotId], references: [id], onDelete: Restrict)
+
+  appointment Appointment?
+
+  @@index([sessionId, status])
+}
+
+enum AppointmentStatus {
+  CONFIRMED
+  CANCELLED
+}
+
+model Appointment {
+  id           String            @id @default(uuid()) @db.Uuid
+  agentId      String            @db.Uuid
+  slotId       String            @db.Uuid
+  offerId      String?           @unique @db.Uuid
+  customerName String            @db.VarChar(80)
+  status       AppointmentStatus @default(CONFIRMED)
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  cancelledAt  DateTime?         @db.Timestamptz(3)
+
+  agent Agent         @relation(fields: [agentId], references: [id], onDelete: Cascade)
+  slot  Slot          @relation(fields: [slotId], references: [id], onDelete: Restrict)
+  offer BookingOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
+
+  @@index([agentId, createdAt])
+}

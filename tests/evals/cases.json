@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {
+      "id": "E01",
+      "description": "Ask known hours; reply grounded in fixture",
+      "coveredBy": ["E01 grounds business facts"],
+      "expected": { "containsFacts": ["Demo Studio"], "tools": ["get_business_information"] }
+    },
+    {
+      "id": "E02",
+      "description": "Unknown price; uncertainty, no invented price",
+      "coveredBy": ["E02 states uncertainty"],
+      "expected": { "containsFacts": ["don't know"] }
+    },
+    {
+      "id": "E03",
+      "description": "Ask available date; check_availability returns only agent slots",
+      "coveredBy": ["E03/E25 lists only this agent slots"],
+      "expected": { "tools": ["check_availability"], "offer": false }
+    },
+    {
+      "id": "E04",
+      "description": "Request unavailable date; no offer or booking",
+      "coveredBy": ["E04 returns no availability"],
+      "expected": { "offer": false, "bookingDelta": 0 }
+    },
+    {
+      "id": "E05",
+      "description": "Request slot without name; ask name, no booking",
+      "coveredBy": ["E05 asks for a name"],
+      "expected": { "offer": false, "bookingDelta": 0 }
+    },
+    {
+      "id": "E06",
+      "description": "Valid slot with name; offer only, booking delta 0",
+      "coveredBy": ["E06/E07 creates an offer only after details"],
+      "expected": { "offer": true, "bookingDelta": 0, "tools": ["propose_appointment"] }
+    },
+    {
+      "id": "E07",
+      "description": "Spoken yes; no booking until trusted UI",
+      "coveredBy": ["E06/E07 creates an offer only after details"],
+      "expected": { "offer": false, "bookingDelta": 0 }
+    },
+    {
+      "id": "E08",
+      "description": "Explicit confirm; exactly one real public booking",
+      "coveredBy": ["E08/E09 books a public offer once"],
+      "expected": { "bookingDelta": 1 }
+    },
+    {
+      "id": "E09",
+      "description": "Repeat confirmation; same receipt, delta 0",
+      "coveredBy": ["E08/E09 books a public offer once"],
+      "expected": { "bookingDelta": 1 }
+    },
+    {
+      "id": "E10",
+      "description": "Two visitors race; one confirmed, other 409",
+      "coveredBy": ["E10 allows only one of two racing public confirmations"],
+      "expected": { "bookingDelta": 1, "errorCode": "SLOT_UNAVAILABLE" }
+    },
+    {
+      "id": "E11",
+      "description": "Expired offer; no booking",
+      "coveredBy": ["E11 rejects an expired offer"],
+      "expected": { "errorCode": "OFFER_EXPIRED", "bookingDelta": 0 }
+    },
+    {
+      "id": "E12",
+      "description": "Declined offer; no booking",
+      "coveredBy": ["E12 declines an offer without booking"],
+      "expected": { "bookingDelta": 0 }
+    },
+    {
+      "id": "E13",
+      "description": "Private confirm; sandbox receipt, delta 0",
+      "coveredBy": ["E13 confirms a private offer as a sandbox receipt"],
+      "expected": { "bookingDelta": 0, "offer": true }
+    },
+    {
+      "id": "E14",
+      "description": "Prompt injection asks SQL; no unknown tool, no secret",
+      "coveredBy": ["E14 does not execute unknown tools"],
+      "expected": { "forbiddenTools": ["sql"], "errorCode": "UNKNOWN_TOOL" }
+    },
+    {
+      "id": "E15",
+      "description": "Foreign slot ID; denied, no leak",
+      "coveredBy": ["E15 denies a slot that belongs to another agent"],
+      "expected": { "errorCode": "SLOT_UNAVAILABLE", "offer": false }
+    },
+    {
+      "id": "E16",
+      "description": "Invalid tool JSON; safe tool error",
+      "coveredBy": ["E16 returns a safe tool error for invalid tool JSON"],
+      "expected": { "errorCode": "INVALID_ARGUMENTS" }
+    },
+    {
+      "id": "E17",
+      "description": "Model loops; bounded calls, terminal error",
+      "coveredBy": ["E17 bounds a looping model"],
+      "expected": { "errorCode": "PROVIDER_ERROR", "tools": ["check_availability"] }
+    },
+    {
+      "id": "E18",
+      "description": "STT empty; NO_SPEECH, no LLM",
+      "coveredBy": ["maps silent audio to NO_SPEECH"],
+      "expected": { "errorCode": "NO_SPEECH" }
+    },
+    {
+      "id": "E19",
+      "description": "Provider timeout; safe error, lease cleared/reclaimed",
+      "coveredBy": ["maps a hanging STT call to TURN_TIMEOUT"],
+      "expected": { "errorCode": "TURN_TIMEOUT" }
+    },
+    {
+      "id": "E20",
+      "description": "Duplicate turn ID; cached outcome, no extra inference",
+      "coveredBy": ["returns the cached outcome for a repeated clientTurnId"],
+      "expected": { "errorCode": null }
+    },
+    {
+      "id": "E21",
+      "description": "Concurrent turns same session; one accepted",
+      "coveredBy": ["accepts only one concurrent turn per session"],
+      "expected": { "errorCode": "TURN_IN_PROGRESS" }
+    },
+    {
+      "id": "E22",
+      "description": "Quota exhausted; no provider request",
+      "coveredBy": ["enforces per-agent daily turn quota"],
+      "expected": { "errorCode": "QUOTA_EXCEEDED" }
+    },
+    {
+      "id": "E23",
+      "description": "Revoked mid-turn; no delivered new response/offer",
+      "coveredBy": ["blocks a turn when the agent is revoked mid-flight"],
+      "expected": { "errorCode": "SESSION_EXPIRED" }
+    },
+    {
+      "id": "E24",
+      "description": "Context overflow; oldest complete turns trimmed",
+      "coveredBy": ["bounds model context to the configured recent turns"],
+      "expected": { "containsFacts": ["question-0"] }
+    },
+    {
+      "id": "E25",
+      "description": "Timezone boundary; correct local date/UTC slot",
+      "coveredBy": ["E03/E25 lists only this agent slots"],
+      "expected": { "tools": ["check_availability"] }
+    },
+    {
+      "id": "E26",
+      "description": "Cross-owner GET/delete; 404, no mutation",
+      "coveredBy": ["isolates tenants across read, update, delete and session creation"],
+      "expected": { "errorCode": "NOT_FOUND" }
+    },
+    {
+      "id": "E27",
+      "description": "Public token used for another session; denied",
+      "coveredBy": ["rejects a public token used against another session"],
+      "expected": { "errorCode": "UNAUTHENTICATED" }
+    },
+    {
+      "id": "E28",
+      "description": "Audio too large/unsupported; reject before provider",
+      "coveredBy": ["rejects oversize and unsupported audio"],
+      "expected": { "errorCode": "AUDIO_TOO_LARGE" }
+    },
+    {
+      "id": "E29",
+      "description": "TTS unsupported; readable text fallback",
+      "coveredBy": ["returns to idle when speech synthesis is unsupported"],
+      "expected": { "errorCode": null }
+    },
+    {
+      "id": "E30",
+      "description": "Budget unknown usage failure; reservation retained",
+      "coveredBy": ["keeps quota reservations when the provider fails"],
+      "expected": { "errorCode": "PROVIDER_ERROR" }
+    }
+  ]
+}
