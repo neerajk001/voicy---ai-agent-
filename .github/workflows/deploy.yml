@@ -104,8 +104,10 @@ jobs:
 
           if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
             echo "Applying database migrations (DATABASE_URL <- DIRECT_DATABASE_URL)"
-            $COMPOSE run --rm --no-deps --entrypoint sh api -c \
-              'cd packages/database && DATABASE_URL="${DIRECT_DATABASE_URL:-$DATABASE_URL}" ./node_modules/.bin/prisma migrate deploy'
+            # -T and </dev/null: without these, `compose run` drains stdin (the
+            # `bash -s` script) and the remaining deploy commands never execute.
+            $COMPOSE run --rm --no-deps -T --entrypoint sh api -c \
+              'cd packages/database && DATABASE_URL="${DIRECT_DATABASE_URL:-$DATABASE_URL}" ./node_modules/.bin/prisma migrate deploy' < /dev/null
           fi
 
           # The image tag is stable (:latest), so force recreation or compose keeps
@@ -115,7 +117,7 @@ jobs:
 
           ok=0
           for i in $(seq 1 30); do
-            if $COMPOSE exec -T api node -e "fetch('http://127.0.0.1:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+            if $COMPOSE exec -T api node -e "fetch('http://127.0.0.1:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" < /dev/null >/dev/null 2>&1; then
               ok=1
               break
             fi
