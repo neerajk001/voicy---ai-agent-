@@ -34,6 +34,20 @@ Route `/api/v1/` to API without rewriting prefix; all else to web. Set `client_m
 ## CI pipeline
 On PR and push: checkout, setup pinned Node/pnpm, `pnpm install --frozen-lockfile`, Prisma generate, format check, lint, typecheck, unit test; isolated PostgreSQL service, migrate, integration/eval mock tests, Playwright E2E, production build. No paid APIs/secrets for CI. On approved release: build immutable web/API images tagged commit SHA; scan dependencies/images, optionally publish registry after user approves. Manual protected deploy workflow only after review, no auto SSH by default. Verify images and required env. Keep previous image tag and database backup. Run migration once, start new containers, readiness and smoke test, then enable public only after gates. Do not claim CI is configured until actual workflow passes.
 
+## GitHub Actions deploy (`.github/workflows/deploy.yml`)
+Manual `workflow_dispatch` only, gated by a protected `production` environment (add required reviewers in repo settings). The workflow clones/pulls the repo on the VPS, builds images, optionally runs `prisma migrate deploy`, restarts compose, and waits for `/readyz`.
+
+Required secrets (3):
+- `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key, no passphrase).
+
+Optional repository variables: `DEPLOY_PORT` (default 22), `DEPLOY_PATH` (default `~/voice-studio`), `APP_URL`.
+
+`DEPLOY_KNOWN_HOSTS` is intentionally **not** required: the workflow runs `ssh-keyscan` against `DEPLOY_HOST` at deploy time and then uses `StrictHostKeyChecking=yes`. This is trust-on-first-use — acceptable for a single controlled VPS, but a determined active MITM at deploy time could inject a key. If the owner wants pinning, add a `DEPLOY_KNOWN_HOSTS` secret and write it to `~/.ssh/known_hosts` instead of scanning.
+
+The web image now takes `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `NEXT_PUBLIC_APP_URL` as **build args** (compose reads them from `infra/env/api.env`), because Next inlines `NEXT_PUBLIC_*` at build time. The server must have `infra/env/api.env` (from the example) before the first deploy; it is gitignored.
+
+Rollback: re-run the workflow with the previous tag/SHA (no schema change assumed), or restore the prior image tag and DB backup per the runbook.
+
 ## Runbook
 1. Inspect VPS and existing services, choose DB (Neon default; self-host only with backup capacity), domain and TLS.
 2. Create staging config and run `docker compose config` without exposing rendered secrets to logs. Build/pull images; apply staging migrations. Verify `/healthz`, `/readyz`, auth and mock/private demo.

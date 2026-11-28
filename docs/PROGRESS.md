@@ -299,6 +299,19 @@ Known gaps: scheduler is single-process (fine for one instance; multi-instance w
 
 Next: CI on GitHub, per-turn actual-cost reconciliation, manual Clerk/booking/TTS check, then M07 deployment.
 
+## CD workflow — manual deploy without a known_hosts secret (2026-11-28)
+
+Changed:
+- Added `.github/workflows/deploy.yml`: manual `workflow_dispatch` (protected `production` environment), no auto-SSH on push. Required secrets reduced to **3** — `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`; the SSH host key is fetched with `ssh-keyscan` at deploy time and `StrictHostKeyChecking=yes` is still enforced (trust-on-first-use). Optional vars: `DEPLOY_PORT`, `DEPLOY_PATH`, `APP_URL`.
+- Deploy steps on the VPS: init/fetch the repo at `DEPLOY_PATH`, build compose images, optionally `prisma migrate deploy` via `DIRECT_DATABASE_URL`, `docker compose up -d`, then poll `api /readyz` (prints logs and fails on timeout).
+- `infra/docker/web.Dockerfile` now takes `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`/`NEXT_PUBLIC_APP_URL` as build args; `compose.yml` passes them (from `infra/env/api.env`). Fixes blank Clerk config in production builds (ADR-60).
+- `infra/env/api.env.example` expanded (pooled/direct URLs, `TRUST_PROXY=1`, public web build values, limits/pricing).
+- Repo pushed to `github.com/neerajk001/voicy---ai-agent-` (`main`), initial commit `ec91d87`; secret scan of tracked files found none (`.env*` ignored).
+
+Known gaps: workflow not yet executed (no VPS/DNS/keys supplied); assumes a public repo for server-side fetch and Docker on the VPS; runtime `ssh-keyscan` is TOFU (pin `known_hosts` later if desired); web build arg requires `infra/env/api.env` present before first deploy.
+
+Next: provide VPS host/user + key, domain/DNS, then run the manual deploy and verify HTTPS/health.
+
 Next: finish M06 gaps above; M07 remains blocked pending owner approval, VPS specs, credentials, model/pricing and budget.
 
 

@@ -1,0 +1,128 @@
+name: Deploy (manual)
+
+# Manual, protected deploy. No automatic SSH on push.
+# Required repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
+# Optional repository variables: DEPLOY_PORT (22), DEPLOY_PATH (~/voice-studio), APP_URL
+# The SSH host key is fetched at runtime, so DEPLOY_KNOWN_HOSTS is NOT required.
+#
+# Recommended: Settings > Environments > "production" > add required reviewers.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch, tag, or commit SHA to deploy
+        required: true
+        default: main
+      run_migrations:
+        description: Run Prisma migrate deploy before restarting
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Configure SSH (host key fetched at runtime)
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          # Trust the server's current host key without a stored secret (TOFU).
+          ssh-keyscan -H -p "$DEPLOY_PORT" "$DEPLOY_HOST" > ~/.ssh/known_hosts 2>/dev/null || true
+          if [ ! -s ~/.ssh/known_hosts ]; then
+            echo "::error::Could not fetch SSH host key for $DEPLOY_HOST"
+            exit 1
+          fi
+
+          # Fail fast if the key/host/user do not work.
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" true
+
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          TARGET_REF: ${{ inputs.ref }}
+          RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        run: |
+          set -euo pipefail
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "DEPLOY_PATH='$DEPLOY_PATH' TARGET_REF='$TARGET_REF' RUN_MIGRATIONS='$RUN_MIGRATIONS' REPO_URL='$REPO_URL' bash -s" <<'REMOTE'
+          set -euo pipefail
+
+          DEPLOY_PATH="${DEPLOY_PATH:-$HOME/voice-studio}"
+          TARGET_REF="${TARGET_REF:-main}"
+          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml"
+
+          mkdir -p "$DEPLOY_PATH"
+          cd "$DEPLOY_PATH"
+          if [ ! -d .git ]; then
+            git init
+          fi
+          if git remote get-url origin >/dev/null 2>&1; then
+            git remote set-url origin "$REPO_URL"
+          else
+            git remote add origin "$REPO_URL"
+          fi
+          git fetch --prune origin
+          if git rev-parse --verify --quiet "origin/$TARGET_REF" >/dev/null 2>&1; then
+            git checkout --force -B "$TARGET_REF" "origin/$TARGET_REF"
+          else
+            git checkout --force "$TARGET_REF"
+          fi
+
+          if [ ! -f infra/env/api.env ]; then
+            echo "Missing infra/env/api.env on the server; copy it from infra/env/api.env.example"
+            exit 1
+          fi
+
+          $COMPOSE build
+
+          if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
+            echo "Applying database migrations (DATABASE_URL <- DIRECT_DATABASE_URL)"
+            $COMPOSE run --rm --no-deps --entrypoint sh api -c \
+              'cd packages/database && DATABASE_URL="${DIRECT_DATABASE_URL:-$DATABASE_URL}" ./node_modules/.bin/prisma migrate deploy'
+          fi
+
+          $COMPOSE up -d --remove-orphans
+          $COMPOSE ps
+
+          ok=0
+          for i in $(seq 1 30); do
+            if $COMPOSE exec -T api node -e "fetch('http://127.0.0.1:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+              ok=1
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$ok" != "1" ]; then
+            echo "API readiness check failed"
+            $COMPOSE logs --tail=120 api
+            exit 1
+          fi
+
+          echo "Deployed $TARGET_REF to $DEPLOY_PATH"
+          REMOTE
