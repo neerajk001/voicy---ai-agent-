@@ -63,18 +63,19 @@ jobs:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           TARGET_REF: ${{ inputs.ref }}
           RUN_MIGRATIONS: ${{ inputs.run_migrations }}
+          COMPOSE_OVERRIDE: ${{ vars.COMPOSE_OVERRIDE }}
           REPO_URL: https://github.com/${{ github.repository }}.git
         run: |
           set -euo pipefail
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "DEPLOY_PATH='$DEPLOY_PATH' TARGET_REF='$TARGET_REF' RUN_MIGRATIONS='$RUN_MIGRATIONS' REPO_URL='$REPO_URL' bash -s" <<'REMOTE'
+            "DEPLOY_PATH='$DEPLOY_PATH' TARGET_REF='$TARGET_REF' RUN_MIGRATIONS='$RUN_MIGRATIONS' COMPOSE_OVERRIDE='$COMPOSE_OVERRIDE' REPO_URL='$REPO_URL' bash -s" <<'REMOTE'
           set -euo pipefail
 
           DEPLOY_PATH="${DEPLOY_PATH:-$HOME/voice-studio}"
           TARGET_REF="${TARGET_REF:-main}"
-          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml"
+          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml ${COMPOSE_OVERRIDE:+-f $COMPOSE_OVERRIDE}"
 
           mkdir -p "$DEPLOY_PATH"
           cd "$DEPLOY_PATH"
@@ -98,7 +99,7 @@ jobs:
             exit 1
           fi
 
-          $COMPOSE build
+          $COMPOSE build web api
 
           if [ "${RUN_MIGRATIONS:-true}" = "true" ]; then
             echo "Applying database migrations (DATABASE_URL <- DIRECT_DATABASE_URL)"
