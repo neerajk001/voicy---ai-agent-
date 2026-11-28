@@ -70,14 +70,6 @@ jobs:
           DEPLOY_PATH="${DEPLOY_PATH:-$HOME/voice-studio}"
           TARGET_REF="${TARGET_REF:-main}"
 
-          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml"
-          if [ -n "${COMPOSE_OVERRIDE:-}" ]; then
-            COMPOSE="$COMPOSE -f $COMPOSE_OVERRIDE"
-          elif [ -f compose.shared.yml ] && systemctl is-active --quiet nginx; then
-            echo "Host Nginx detected; using compose.shared.yml (loopback web, no bundled nginx)"
-            COMPOSE="$COMPOSE -f compose.shared.yml"
-          fi
-
           mkdir -p "$DEPLOY_PATH"
           cd "$DEPLOY_PATH"
           if [ ! -d .git ]; then
@@ -98,6 +90,14 @@ jobs:
           if [ ! -f infra/env/api.env ]; then
             echo "Missing infra/env/api.env on the server; copy it from infra/env/api.env.example"
             exit 1
+          fi
+
+          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml"
+          if [ -n "${COMPOSE_OVERRIDE:-}" ]; then
+            COMPOSE="$COMPOSE -f $COMPOSE_OVERRIDE"
+          elif [ -f compose.shared.yml ] && systemctl is-active --quiet nginx; then
+            echo "Host Nginx detected; using compose.shared.yml (loopback web, no bundled nginx)"
+            COMPOSE="$COMPOSE -f compose.shared.yml"
           fi
 
           $COMPOSE build web api
