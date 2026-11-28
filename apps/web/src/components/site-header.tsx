@@ -8,8 +8,8 @@ import { HeaderAuth } from './header-auth';
 export function SiteHeader() {
   return (
     <header className="border-b border-neutral-200 bg-white">
-      <div className="mx-auto flex w-full max-w-5xl items-center justify-between gap-4 px-6 py-3">
-        <nav className="flex items-center gap-5 text-sm">
+      <div className="mx-auto flex w-full max-w-5xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6">
+        <nav className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-sm">
           <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
             <BrandMark /> Voicy
           </Link>

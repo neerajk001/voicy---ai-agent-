@@ -6,7 +6,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <main className="mx-auto w-full max-w-3xl space-y-6 px-6 py-12 text-sm text-neutral-800">
+    <main className="mx-auto w-full max-w-3xl space-y-6 break-words px-6 py-12 text-sm text-neutral-800">
       <header className="space-y-2">
         <p className="text-xs font-medium tracking-[0.2em] text-neutral-500 uppercase">Privacy</p>
         <h1 className="text-2xl font-semibold tracking-tight">Privacy notice</h1>
