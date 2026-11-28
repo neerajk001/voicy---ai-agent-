@@ -108,7 +108,9 @@ jobs:
               'cd packages/database && DATABASE_URL="${DIRECT_DATABASE_URL:-$DATABASE_URL}" ./node_modules/.bin/prisma migrate deploy'
           fi
 
-          $COMPOSE up -d --remove-orphans
+          # The image tag is stable (:latest), so force recreation or compose keeps
+          # the old container even after a rebuild.
+          $COMPOSE up -d --remove-orphans --force-recreate
           $COMPOSE ps
 
           ok=0
