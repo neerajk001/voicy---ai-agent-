@@ -42,7 +42,9 @@ Required secrets (3):
 
 Optional repository variables: `DEPLOY_PORT` (default 22), `DEPLOY_PATH` (default `~/voice-studio`), `APP_URL`.
 
-`DEPLOY_KNOWN_HOSTS` is intentionally **not** required: the workflow runs `ssh-keyscan` against `DEPLOY_HOST` at deploy time and then uses `StrictHostKeyChecking=yes`. This is trust-on-first-use — acceptable for a single controlled VPS, but a determined active MITM at deploy time could inject a key. If the owner wants pinning, add a `DEPLOY_KNOWN_HOSTS` secret and write it to `~/.ssh/known_hosts` instead of scanning.
+`DEPLOY_KNOWN_HOSTS` is intentionally **not** required: the job pins the host key on first contact with `StrictHostKeyChecking=accept-new`, then uses `StrictHostKeyChecking=yes` for the real deploy. This is trust-on-first-use — acceptable for a single controlled VPS, but a determined active MITM at deploy time could inject a key. (`ssh-keyscan` was tried first but returned no host keys against this host.) If the owner wants pinning, add a `DEPLOY_KNOWN_HOSTS` secret and write it to `~/.ssh/known_hosts` instead.
+
+The workflow auto-selects `compose.shared.yml` when a host Nginx is running (so the bundled Nginx never clashes with the host on :80/:443); otherwise it uses the plain `compose.yml`. A `COMPOSE_OVERRIDE` variable can force a specific override.
 
 The web image now takes `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `NEXT_PUBLIC_APP_URL` as **build args** (compose reads them from `infra/env/api.env`), because Next inlines `NEXT_PUBLIC_*` at build time. The server must have `infra/env/api.env` (from the example) before the first deploy; it is gitignored.
 

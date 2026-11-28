@@ -302,7 +302,8 @@ Next: CI on GitHub, per-turn actual-cost reconciliation, manual Clerk/booking/TT
 ## CD workflow — manual deploy without a known_hosts secret (2026-11-28)
 
 Changed:
-- Added `.github/workflows/deploy.yml`: manual `workflow_dispatch` (protected `production` environment), no auto-SSH on push. Required secrets reduced to **3** — `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`; the SSH host key is fetched with `ssh-keyscan` at deploy time and `StrictHostKeyChecking=yes` is still enforced (trust-on-first-use). Optional vars: `DEPLOY_PORT`, `DEPLOY_PATH`, `APP_URL`.
+- Added `.github/workflows/deploy.yml`: manual `workflow_dispatch` (protected `production` environment), no auto-SSH on push. Required secrets reduced to **3** — `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`; the host key is pinned with `StrictHostKeyChecking=accept-new` on first contact (no `DEPLOY_KNOWN_HOSTS` secret; `ssh-keyscan` returned no keys against this host). Optional vars: `DEPLOY_PORT`, `DEPLOY_PATH`, `APP_URL`, `COMPOSE_OVERRIDE`.
+- Workflow auto-selects `compose.shared.yml` when host Nginx is running (loopback web + bundled nginx parked behind a profile), so it fits this shared VPS without extra config; migration and readiness commands were validated manually on the VPS.
 - Deploy steps on the VPS: init/fetch the repo at `DEPLOY_PATH`, build compose images, optionally `prisma migrate deploy` via `DIRECT_DATABASE_URL`, `docker compose up -d`, then poll `api /readyz` (prints logs and fails on timeout).
 - `infra/docker/web.Dockerfile` now takes `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`/`NEXT_PUBLIC_APP_URL` as build args; `compose.yml` passes them (from `infra/env/api.env`). Fixes blank Clerk config in production builds (ADR-60).
 - `infra/env/api.env.example` expanded (pooled/direct URLs, `TRUST_PROXY=1`, public web build values, limits/pricing).

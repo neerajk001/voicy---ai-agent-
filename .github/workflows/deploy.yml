@@ -2,8 +2,8 @@ name: Deploy (manual)
 
 # Manual, protected deploy. No automatic SSH on push.
 # Required repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
-# Optional repository variables: DEPLOY_PORT (22), DEPLOY_PATH (~/voice-studio), APP_URL
-# The SSH host key is fetched at runtime, so DEPLOY_KNOWN_HOSTS is NOT required.
+# Optional repository variables: DEPLOY_PORT (22), DEPLOY_PATH (~/voice-studio), APP_URL, COMPOSE_OVERRIDE
+# No DEPLOY_KNOWN_HOSTS secret: SSH pins the host key on first contact (accept-new).
 #
 # Recommended: Settings > Environments > "production" > add required reviewers.
 
@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - name: Configure SSH (host key fetched at runtime)
+      - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -42,16 +42,10 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          : > ~/.ssh/known_hosts
 
-          # Trust the server's current host key without a stored secret (TOFU).
-          ssh-keyscan -H -p "$DEPLOY_PORT" "$DEPLOY_HOST" > ~/.ssh/known_hosts 2>/dev/null || true
-          if [ ! -s ~/.ssh/known_hosts ]; then
-            echo "::error::Could not fetch SSH host key for $DEPLOY_HOST"
-            exit 1
-          fi
-
-          # Fail fast if the key/host/user do not work.
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
+          # Trust-on-first-use: pin this host's key for the rest of the job.
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" true
 
@@ -75,7 +69,14 @@ jobs:
 
           DEPLOY_PATH="${DEPLOY_PATH:-$HOME/voice-studio}"
           TARGET_REF="${TARGET_REF:-main}"
-          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml ${COMPOSE_OVERRIDE:+-f $COMPOSE_OVERRIDE}"
+
+          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml"
+          if [ -n "${COMPOSE_OVERRIDE:-}" ]; then
+            COMPOSE="$COMPOSE -f $COMPOSE_OVERRIDE"
+          elif [ -f compose.shared.yml ] && systemctl is-active --quiet nginx; then
+            echo "Host Nginx detected; using compose.shared.yml (loopback web, no bundled nginx)"
+            COMPOSE="$COMPOSE -f compose.shared.yml"
+          fi
 
           mkdir -p "$DEPLOY_PATH"
           cd "$DEPLOY_PATH"
