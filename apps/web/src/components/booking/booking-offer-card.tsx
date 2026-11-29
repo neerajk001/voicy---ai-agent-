@@ -17,10 +17,48 @@ function formatRange(startsAt: string, endsAt: string, timeZone: string): string
   return `${formatter.format(new Date(startsAt))} – ${timeFormatter.format(new Date(endsAt))}`;
 }
 
+function formatDateTime(value: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
+}
+
+function downloadCalendarEvent(receipt: BookingReceipt, timeZone: string) {
+  const escape = (value: string) => value.replace(/[\\;,\n]/g, (character) => `\\${character}`);
+  const icsDate = (value: string) =>
+    new Date(value)
+      .toISOString()
+      .replace(/[-:]/g, '')
+      .replace(/\.\d{3}/, '');
+  const content = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//Voicy//Appointment//EN',
+    'BEGIN:VEVENT',
+    `UID:${receipt.appointmentId}@voicy`,
+    `DTSTAMP:${icsDate(new Date().toISOString())}Z`,
+    `DTSTART:${icsDate(receipt.startsAt)}Z`,
+    `DTEND:${icsDate(receipt.endsAt)}Z`,
+    `SUMMARY:${escape('Appointment with ' + receipt.customerName)}`,
+    `DESCRIPTION:${escape('Confirmed through Voicy. Timezone: ' + timeZone)}`,
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const url = URL.createObjectURL(new Blob([content], { type: 'text/calendar;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'voicy-appointment.ics';
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
 export function BookingOfferCard({
   offer,
   receipt,
   timeZone,
+  viewerTimeZone,
   busy,
   error,
   onConfirm,
@@ -29,6 +67,7 @@ export function BookingOfferCard({
   offer: OfferDto | null;
   receipt: BookingReceipt | null;
   timeZone: string;
+  viewerTimeZone?: string;
   busy: boolean;
   error: string | null;
   onConfirm: () => void;
@@ -47,6 +86,19 @@ export function BookingOfferCard({
           {receipt.customerName} · {formatRange(receipt.startsAt, receipt.endsAt, timeZone)} ·{' '}
           {timeZone}
         </p>
+        {viewerTimeZone && viewerTimeZone !== timeZone ? (
+          <p className="text-xs text-green-800">
+            Your local time: {formatRange(receipt.startsAt, receipt.endsAt, viewerTimeZone)} ·{' '}
+            {viewerTimeZone}
+          </p>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => downloadCalendarEvent(receipt, timeZone)}
+          className="rounded-md border border-green-400 px-3 py-2 text-sm font-medium text-green-900 hover:bg-green-100"
+        >
+          Add to calendar
+        </button>
         {receipt.sandbox ? (
           <p className="text-xs text-green-800">
             Sandbox receipt {receipt.appointmentId}. No appointment row was created.
@@ -86,7 +138,9 @@ export function BookingOfferCard({
         </div>
         <div className="flex gap-2 text-xs text-neutral-500">
           <dt>Offer expires:</dt>
-          <dd>{new Date(offer.expiresAt).toISOString().slice(11, 16)} UTC</dd>
+          <dd>
+            {formatDateTime(offer.expiresAt, timeZone)} ({timeZone})
+          </dd>
         </div>
       </dl>
       <p className="text-xs text-neutral-500">

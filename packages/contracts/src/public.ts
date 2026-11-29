@@ -53,6 +53,7 @@ export interface PublishResult {
 export interface PublicAgentDisplay {
   displayName: string;
   businessName: string;
+  timezone: string;
   language: 'en';
   voicePreference: string | null;
   bookingEnabled: boolean;

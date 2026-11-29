@@ -238,6 +238,7 @@ function toDisplay(agent: AgentSummarySource, config: AgentConfig): PublicAgentD
   return {
     displayName: agent.name,
     businessName: config.businessName,
+    timezone: config.timezone,
     language: 'en',
     voicePreference: config.voicePreference,
     bookingEnabled: config.bookingEnabled,

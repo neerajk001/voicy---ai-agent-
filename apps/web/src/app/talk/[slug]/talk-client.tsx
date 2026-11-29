@@ -242,7 +242,7 @@ export function TalkClient({ slug }: { slug: string }) {
   }
 
   const info = display.data;
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const viewerTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-6 px-6 py-10">
@@ -293,7 +293,7 @@ export function TalkClient({ slug }: { slug: string }) {
             <VoiceStatusIndicator status={status} error={state.error} />
             <span className="text-xs text-neutral-500">
               {session
-                ? `Expires ${new Date(session.expiresAt).toISOString().slice(11, 16)} UTC`
+                ? `Expires ${formatDateTime(session.expiresAt, viewerTimeZone)} (${viewerTimeZone})`
                 : null}
             </span>
           </div>
@@ -363,7 +363,8 @@ export function TalkClient({ slug }: { slug: string }) {
         <BookingOfferCard
           offer={offer}
           receipt={receipt}
-          timeZone={timeZone}
+          timeZone={info.timezone}
+          viewerTimeZone={viewerTimeZone}
           busy={offerBusy}
           error={offerError}
           onConfirm={() => void handleConfirm()}
@@ -377,4 +378,12 @@ export function TalkClient({ slug }: { slug: string }) {
       </section>
     </main>
   );
+}
+
+function formatDateTime(value: string, timeZone: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
 }

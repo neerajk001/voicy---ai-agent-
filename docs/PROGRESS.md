@@ -369,3 +369,21 @@ Checks:
 - `pnpm --filter @voice/web test` → 7 passed.
 
 Next: Phase 3 — booking workflow improvements and timezone-safe customer confirmations.
+
+## Phase 3 — booking workflow and timezone clarity (2026-11-29)
+
+Changed:
+- Public agent display now exposes the configured business timezone.
+- Public session expiry and booking offers use localised date/time formatting instead of raw UTC clock text.
+- Booking confirmations show the business timezone and, when different, the visitor's local timezone.
+- Confirmed bookings now offer a client-side `.ics` calendar download.
+
+Checks:
+- `pnpm --filter @voice/contracts build` → success.
+- `pnpm --filter @voice/web typecheck` → success.
+- `pnpm --filter @voice/api typecheck` → success.
+- `pnpm lint` → success.
+- `pnpm --filter @voice/api test` → 29 passed.
+- `pnpm --filter @voice/web test` → 7 passed.
+
+Next: Phase 4 — voice selection/preview, reliable retry states, and clearer push-to-talk fallback behavior.
