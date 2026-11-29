@@ -39,13 +39,16 @@ export function TalkClient({ slug }: { slug: string }) {
   const [receipt, setReceipt] = useState<BookingReceipt | null>(null);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
-  const { supported: speechSupported, speak, cancel: cancelSpeech } = useSpeech();
-
   const display = useQuery({
     queryKey: ['public-agent', slug],
     queryFn: () => getPublicAgent(slug),
     retry: false,
   });
+  const {
+    supported: speechSupported,
+    speak,
+    cancel: cancelSpeech,
+  } = useSpeech(display.data?.voicePreference);
 
   const addMessages = useCallback(
     (...items: Array<{ role: 'user' | 'assistant'; text: string }>) => {
@@ -173,6 +176,7 @@ export function TalkClient({ slug }: { slug: string }) {
         const result = await submitTextTurn(session.token, session.id, crypto.randomUUID(), text);
         finishTurn(result.transcription, result.reply, result.offer);
       } catch (caught) {
+        setInput(text);
         handleError(caught);
       }
     },
@@ -351,6 +355,11 @@ export function TalkClient({ slug }: { slug: string }) {
               Send
             </button>
           </form>
+          {state.error && input.trim() ? (
+            <p className="text-xs text-amber-800">
+              Your message is still here. Press Send to retry.
+            </p>
+          ) : null}
           {!speechSupported ? (
             <p className="text-xs text-neutral-500">
               Browser speech playback is unavailable; replies are shown as text.

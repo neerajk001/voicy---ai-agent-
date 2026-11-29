@@ -10,6 +10,7 @@ import type {
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
 import { agentTemplates } from '@/lib/agent-templates';
+import { useSpeech } from '@/hooks/use-speech';
 
 export interface AgentFormValues {
   name: string;
@@ -46,6 +47,7 @@ export function AgentForm({
   const [busy, setBusy] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState(() => formSnapshot(initialValues));
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  const { voices } = useSpeech(voicePreference);
 
   const currentValues: AgentFormValues = {
     name,
@@ -398,14 +400,35 @@ export function AgentForm({
           />
         </Field>
         <Field label="Preferred voice (optional)" htmlFor="voice">
-          <input
-            id="voice"
-            value={voicePreference}
-            onChange={(event) => setVoicePreference(event.target.value)}
-            maxLength={200}
-            placeholder="Select a voice"
-            className={inputClass}
-          />
+          {voices.length > 0 ? (
+            <select
+              id="voice"
+              value={voicePreference}
+              onChange={(event) => setVoicePreference(event.target.value)}
+              className={inputClass}
+            >
+              <option value="">Browser default</option>
+              {voices.map((voice) => (
+                <option key={voice.voiceURI} value={voice.voiceURI}>
+                  {voice.name} ({voice.lang})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id="voice"
+              value={voicePreference}
+              onChange={(event) => setVoicePreference(event.target.value)}
+              maxLength={200}
+              placeholder="Browser default"
+              className={inputClass}
+            />
+          )}
+          <p className="mt-1 text-xs text-neutral-500">
+            {voices.length > 0
+              ? 'This browser voice is used for replies on supported devices.'
+              : 'Available browser voices appear when speech synthesis is supported.'}
+          </p>
         </Field>
       </div>
 

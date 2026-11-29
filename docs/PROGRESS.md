@@ -387,3 +387,21 @@ Checks:
 - `pnpm --filter @voice/web test` → 7 passed.
 
 Next: Phase 4 — voice selection/preview, reliable retry states, and clearer push-to-talk fallback behavior.
+
+## Phase 4 — voice selection and retry recovery (2026-11-29)
+
+Changed:
+- Added browser voice discovery and saved voice matching by voice URI, name, or language.
+- Applied the configured voice preference to private playground and public replies with a browser-default fallback.
+- Replaced the free-form voice field with a browser voice selector when voices are available, while keeping a text fallback for unsupported browsers.
+- Failed typed turns now restore the message and explain how to retry instead of silently discarding it.
+
+Checks:
+- `pnpm --filter @voice/contracts build` → success.
+- `pnpm --filter @voice/web typecheck` → success.
+- `pnpm --filter @voice/api typecheck` → success.
+- `pnpm lint` → success.
+- `pnpm --filter @voice/web test` → 7 passed.
+- `pnpm --filter @voice/api test` → 29 passed.
+
+Next: Phase 5 — actionable analytics, dashboard operations, and session/appointment search and pagination.

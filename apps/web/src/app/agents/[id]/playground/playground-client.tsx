@@ -39,12 +39,16 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
   const [receipt, setReceipt] = useState<BookingReceipt | null>(null);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
-  const { supported: speechSupported, speak, cancel: cancelSpeech } = useSpeech();
   const agent = useQuery({
     queryKey: ['agent', agentId],
     queryFn: async () => getAgent(await getToken(), agentId),
   });
   const timeZone = agent.data?.draftConfig.timezone ?? 'UTC';
+  const {
+    supported: speechSupported,
+    speak,
+    cancel: cancelSpeech,
+  } = useSpeech(agent.data?.draftConfig.voicePreference);
 
   const addMessages = useCallback(
     (...items: Array<{ role: 'user' | 'assistant'; text: string }>) => {
@@ -173,6 +177,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
         );
         finishTurn(result.transcription, result.reply, result.offer);
       } catch (error) {
+        setInput(text);
         handleError(error);
       }
     },
@@ -341,6 +346,12 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
                 Send
               </button>
             </form>
+
+            {state.error && input.trim() ? (
+              <p className="text-xs text-amber-800">
+                Your message is still here. Press Send to retry.
+              </p>
+            ) : null}
 
             {!speechSupported ? (
               <p className="text-xs text-neutral-500">
