@@ -405,3 +405,20 @@ Checks:
 - `pnpm --filter @voice/api test` → 29 passed.
 
 Next: Phase 5 — actionable analytics, dashboard operations, and session/appointment search and pagination.
+
+## Phase 5 — operational navigation and record pagination (2026-11-29)
+
+Changed:
+- Wired cursor pagination into sessions and appointments screens with append-in-place “Load older” actions.
+- Preserved appointment status filtering while resetting the cursor and visible results when the filter changes.
+- Added dashboard quick actions for creating an agent, running a private test, and reviewing appointments.
+
+Checks:
+- `pnpm --filter @voice/contracts build` → success.
+- `pnpm --filter @voice/web typecheck` → success.
+- `pnpm --filter @voice/api typecheck` → success.
+- `pnpm lint` → success.
+- `pnpm --filter @voice/web test` → 7 passed.
+- `pnpm --filter @voice/api test` → 29 passed.
+
+Next: Phase 6 — deeper analytics funnel and usage/cost visibility.

@@ -136,8 +136,10 @@ export function createPrivateSession(
 export function listAgentSessions(
   token: string | null,
   agentId: string,
+  cursor?: string,
 ): Promise<{ items: SessionSummary[]; nextCursor: string | null }> {
-  return ownerFetchPage<SessionSummary>(token, `/agents/${agentId}/sessions`);
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  return ownerFetchPage<SessionSummary>(token, `/agents/${agentId}/sessions${query}`);
 }
 
 export function getSession(token: string | null, sessionId: string): Promise<SessionDetail> {
@@ -217,8 +219,12 @@ export function listAppointments(
   token: string | null,
   agentId: string,
   status?: 'CONFIRMED' | 'CANCELLED',
+  cursor?: string,
 ): Promise<{ items: AppointmentDto[]; nextCursor: string | null }> {
-  const query = status ? `?status=${status}` : '';
+  const params = new URLSearchParams();
+  if (status) params.set('status', status);
+  if (cursor) params.set('cursor', cursor);
+  const query = params.size > 0 ? `?${params.toString()}` : '';
   return ownerFetchPage<AppointmentDto>(token, `/agents/${agentId}/appointments${query}`);
 }
 

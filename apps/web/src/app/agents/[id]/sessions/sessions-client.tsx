@@ -2,16 +2,24 @@
 
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 
 import { useRequireSignIn } from '@/hooks/use-require-sign-in';
 import { listAgentSessions } from '@/lib/owner-api';
 
 export function SessionsClient({ agentId }: { agentId: string }) {
   const getToken = useRequireSignIn();
+  const [cursor, setCursor] = useState<string | undefined>();
+  const [items, setItems] = useState<Awaited<ReturnType<typeof listAgentSessions>>['items']>([]);
   const sessions = useQuery({
-    queryKey: ['agent-sessions', agentId],
-    queryFn: async () => listAgentSessions(await getToken(), agentId),
+    queryKey: ['agent-sessions', agentId, cursor],
+    queryFn: async () => listAgentSessions(await getToken(), agentId, cursor),
   });
+
+  useEffect(() => {
+    if (!sessions.data) return;
+    setItems((previous) => (cursor ? [...previous, ...sessions.data.items] : sessions.data.items));
+  }, [cursor, sessions.data]);
 
   return (
     <main className="mx-auto w-full max-w-4xl space-y-6 px-6 py-10">
@@ -39,13 +47,13 @@ export function SessionsClient({ agentId }: { agentId: string }) {
           {sessions.error instanceof Error ? sessions.error.message : 'Could not load sessions.'}
         </p>
       ) : null}
-      {sessions.data && sessions.data.items.length === 0 ? (
+      {sessions.data && items.length === 0 ? (
         <p className="text-sm text-neutral-500">No sessions yet. Start one in the playground.</p>
       ) : null}
 
-      {sessions.data && sessions.data.items.length > 0 ? (
+      {items.length > 0 ? (
         <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
-          {sessions.data.items.map((session) => (
+          {items.map((session) => (
             <li key={session.id} className="flex items-center justify-between gap-4 px-4 py-3">
               <div>
                 <Link
@@ -68,6 +76,16 @@ export function SessionsClient({ agentId }: { agentId: string }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {sessions.data?.nextCursor ? (
+        <button
+          type="button"
+          disabled={sessions.isFetching}
+          onClick={() => setCursor(sessions.data?.nextCursor ?? undefined)}
+          className="rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:text-neutral-400"
+        >
+          {sessions.isFetching ? 'Loading…' : 'Load older sessions'}
+        </button>
       ) : null}
     </main>
   );

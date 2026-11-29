@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useRequireSignIn } from '@/hooks/use-require-sign-in';
 import { cancelAppointment, deleteAppointment, getAgent, listAppointments } from '@/lib/owner-api';
@@ -31,6 +31,8 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
   const getToken = useRequireSignIn();
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<'ALL' | 'CONFIRMED' | 'CANCELLED'>('ALL');
+  const [cursor, setCursor] = useState<string | undefined>();
+  const [items, setItems] = useState<Awaited<ReturnType<typeof listAppointments>>['items']>([]);
   const agent = useQuery({
     queryKey: ['agent', agentId],
     queryFn: async () => getAgent(await getToken(), agentId),
@@ -40,8 +42,15 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
   const appointments = useQuery({
     queryKey: ['appointments', agentId, status],
     queryFn: async () =>
-      listAppointments(await getToken(), agentId, status === 'ALL' ? undefined : status),
+      listAppointments(await getToken(), agentId, status === 'ALL' ? undefined : status, cursor),
   });
+
+  useEffect(() => {
+    if (!appointments.data) return;
+    setItems((previous) =>
+      cursor ? [...previous, ...appointments.data.items] : appointments.data.items,
+    );
+  }, [appointments.data, cursor]);
 
   const invalidate = async () => {
     await queryClient.invalidateQueries({ queryKey: ['appointments', agentId] });
@@ -88,7 +97,11 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
         <select
           id="status-filter"
           value={status}
-          onChange={(event) => setStatus(event.target.value as typeof status)}
+          onChange={(event) => {
+            setStatus(event.target.value as typeof status);
+            setCursor(undefined);
+            setItems([]);
+          }}
           className="rounded-md border border-neutral-300 px-2 py-1"
         >
           <option value="ALL">All</option>
@@ -114,16 +127,16 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
             : 'Action failed.'}
         </p>
       ) : null}
-      {appointments.data && appointments.data.items.length === 0 ? (
+      {appointments.data && items.length === 0 ? (
         <p className="text-sm text-neutral-500">
           No appointments yet. A confirmed public offer will appear here; private playground
           confirmations remain sandbox receipts.
         </p>
       ) : null}
 
-      {appointments.data && appointments.data.items.length > 0 ? (
+      {items.length > 0 ? (
         <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
-          {appointments.data.items.map((appointment) => (
+          {items.map((appointment) => (
             <li
               key={appointment.id}
               className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
@@ -167,6 +180,16 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {appointments.data?.nextCursor ? (
+        <button
+          type="button"
+          disabled={appointments.isFetching}
+          onClick={() => setCursor(appointments.data?.nextCursor ?? undefined)}
+          className="rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:text-neutral-400"
+        >
+          {appointments.isFetching ? 'Loading…' : 'Load older appointments'}
+        </button>
       ) : null}
     </main>
   );

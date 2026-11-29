@@ -82,6 +82,35 @@ export function DashboardClient() {
           )}
         </section>
       ) : null}
+
+      {agents.data ? (
+        <section aria-labelledby="actions-heading" className="workspace-section">
+          <h2 id="actions-heading" className="workspace-section-title">
+            Keep your receptionist moving
+          </h2>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <ActionCard
+              href="/agents/new"
+              title="Create an agent"
+              description="Start from a business template."
+            />
+            {agents.data.items[0] ? (
+              <>
+                <ActionCard
+                  href={`/agents/${agents.data.items[0].id}/playground`}
+                  title="Run a private test"
+                  description={`Try ${agents.data.items[0].name} before sharing it.`}
+                />
+                <ActionCard
+                  href={`/agents/${agents.data.items[0].id}/appointments`}
+                  title="Review appointments"
+                  description="See confirmed bookings and open slots."
+                />
+              </>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }
@@ -92,5 +121,26 @@ function Metric({ label, value }: { label: string; value: string }) {
       <p>{label}</p>
       <strong>{value}</strong>
     </div>
+  );
+}
+
+function ActionCard({
+  href,
+  title,
+  description,
+}: {
+  href: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="rounded-lg border border-neutral-200 bg-white p-4 transition hover:border-neutral-400 hover:bg-neutral-50"
+    >
+      <p className="text-sm font-medium text-neutral-900">{title}</p>
+      <p className="mt-1 text-xs text-neutral-500">{description}</p>
+      <span className="mt-3 inline-block text-xs font-medium text-neutral-700">Open →</span>
+    </Link>
   );
 }
