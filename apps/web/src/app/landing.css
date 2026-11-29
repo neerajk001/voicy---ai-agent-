@@ -793,6 +793,33 @@ body:has(.landing) > header {
   flex-direction: column;
   min-height: 0;
 }
+.screen-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.screen-title img {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+}
+.screen-title span {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.screen-title b {
+  font-size: 0.75rem;
+  color: #cda8fa;
+}
+.screen-title i {
+  font-style: normal;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .loop-demo .stage {
   flex: 1;
   min-height: 0;

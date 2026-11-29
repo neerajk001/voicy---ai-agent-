@@ -100,7 +100,13 @@ function Demo() {
       </aside>
       <div className="desk">
         <div className="bar">
-          <span>Fern Studio — Agent</span>
+          <span className="screen-title">
+            <BrandMark />
+            <span>
+              <b>Voicy</b>
+              <i>Fern Studio — Agent</i>
+            </span>
+          </span>
           <button className="loop-control" aria-pressed={paused} onClick={() => setPaused(!paused)}>
             {paused ? 'Play preview' : 'Pause preview'}
           </button>
