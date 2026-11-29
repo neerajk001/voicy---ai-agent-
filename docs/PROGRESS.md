@@ -333,3 +333,24 @@ Next: finish M06 gaps above; M07 remains blocked pending owner approval, VPS spe
 - Landing preview polish complete: nine-second readable cycle, visible confirmation click, green success hold, synchronized waveform, quieter sidebar, compact mobile voice strip and smooth reset. Pause and reduced-motion preserved. Formatting, ESLint, TypeScript and production build passed.
 
 - Voicy naming applied to visible web branding, page metadata and privacy notice. Added reusable BrandMark and public vector favicon. TypeScript and ESLint passed.
+
+## Phase 1 — onboarding, structured business information, publish readiness (2026-11-29)
+
+Changed:
+- Added optional structured business profile data to agent config: location, services, prices, durations, weekly hours and booking policy. Existing snapshots remain compatible.
+- Added Salon, Photography Studio and Tutoring templates to the new-agent flow. Templates prefill a usable receptionist configuration and remain fully editable.
+- Added structured business-information controls to the shared agent form, including services and weekly hours.
+- Added shared publish-readiness checks. The editor shows progress and disables publish until required business name, instructions, hours, contact/location and booking prerequisites are complete; the API enforces the same checks.
+- Included structured services, location, hours and booking policy in session instructions so the model can use the new fields.
+
+Checks:
+- `pnpm --filter @voice/contracts test` → 21 passed.
+- `pnpm --filter @voice/web typecheck` → success.
+- `pnpm --filter @voice/api typecheck` → success.
+- `pnpm lint` → success.
+- `pnpm format:check` → success.
+- `pnpm --filter @voice/api test` → 29 passed.
+- `pnpm --filter @voice/web test` → 7 passed.
+- `pnpm build` → blocked locally by a Windows EBUSY lock in generated `apps/web/.next/standalone`; package builds and all type/test gates pass. CI remains the production build authority.
+
+Next: Phase 2 — draft save safety, unsaved-change protection and revision/publish-state clarity.

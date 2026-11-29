@@ -82,7 +82,7 @@ export function NewAgentClient() {
                 </div>
               </div>
             </div>
-            <AgentForm submitLabel="Create agent" onSubmit={handleCreate} />
+            <AgentForm submitLabel="Create agent" onSubmit={handleCreate} showTemplates />
           </section>
           <aside className="new-agent-guide">
             <div className="new-agent-guide-mark">

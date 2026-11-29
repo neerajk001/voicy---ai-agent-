@@ -16,6 +16,21 @@ export function buildSessionInstructions(config: AgentConfig, now: Date): string
   }).format(now);
 
   const faqs = config.faqs.map((faq) => `Q: ${faq.question}\nA: ${faq.answer}`).join('\n');
+  const profile = config.businessProfile;
+  const services = profile?.services
+    .map((service) => {
+      const details = [
+        service.price,
+        service.durationMinutes ? `${service.durationMinutes} minutes` : '',
+      ]
+        .filter(Boolean)
+        .join(', ');
+      return `- ${service.name}: ${service.description}${details ? ` (${details})` : ''}`;
+    })
+    .join('\n');
+  const hours = profile?.hours
+    .map((hour) => `${hour.day}: ${hour.closed ? 'closed' : `${hour.open}–${hour.close}`}`)
+    .join(', ');
 
   const parts = [
     PLATFORM_RULES,
@@ -23,6 +38,10 @@ export function buildSessionInstructions(config: AgentConfig, now: Date): string
     `Current local date and time (${config.timezone}): ${localDateTime}`,
     config.openingInfo ? `Opening information: ${config.openingInfo}` : '',
     config.contactInfo ? `Contact information: ${config.contactInfo}` : '',
+    profile?.location ? `Business location: ${profile.location}` : '',
+    services ? `Services:\n${services}` : '',
+    hours ? `Weekly hours: ${hours}` : '',
+    profile?.bookingPolicy ? `Booking policy: ${profile.bookingPolicy}` : '',
     faqs ? `FAQs:\n${faqs}` : '',
     config.bookingEnabled
       ? 'Booking: ask for the exact date and name when needed. Use check_availability for a local date, then propose_appointment. A proposal is not a booking; the visitor must press Confirm in the UI before anything is booked. Never claim a booking from conversation alone.'

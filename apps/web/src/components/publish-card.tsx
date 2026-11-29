@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PublishResult } from '@voice/contracts';
+import { getPublishReadiness, type PublishResult } from '@voice/contracts';
 import { useState } from 'react';
 
 import { useRequireSignIn } from '@/hooks/use-require-sign-in';
@@ -47,6 +47,7 @@ export function PublishCard({ agentId }: { agentId: string }) {
   }
 
   const slug = lastPublished?.slug ?? agent.data.publicSlug;
+  const readiness = getPublishReadiness(agent.data.draftConfig);
   const url =
     slug && typeof window !== 'undefined' ? `${window.location.origin}/talk/${slug}` : null;
 
@@ -64,7 +65,7 @@ export function PublishCard({ agentId }: { agentId: string }) {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            disabled={publish.isPending || unpublish.isPending}
+            disabled={publish.isPending || unpublish.isPending || !readiness.ready}
             onClick={() => {
               setError(null);
               publish.mutate();
@@ -105,6 +106,27 @@ export function PublishCard({ agentId }: { agentId: string }) {
           </button>
         </div>
       ) : null}
+
+      <div className="space-y-2 rounded-md border border-neutral-200 bg-neutral-50 p-3">
+        <p className="text-xs font-medium text-neutral-700">Publish readiness</p>
+        <ul className="grid gap-1 text-xs text-neutral-600 sm:grid-cols-2">
+          {readiness.checks.map((check) => (
+            <li key={check.id} className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className={check.complete ? 'text-emerald-700' : 'text-amber-700'}
+              >
+                {check.complete ? '✓' : '○'}
+              </span>
+              <span>{check.label}</span>
+              {!check.complete && !check.blocking ? <span>(recommended)</span> : null}
+            </li>
+          ))}
+        </ul>
+        {!readiness.ready ? (
+          <p className="text-xs text-amber-800">Complete the required items before publishing.</p>
+        ) : null}
+      </div>
 
       <p className="text-xs text-neutral-500">
         Published snapshots are immutable. Republishing rotates the link; unpublishing revokes

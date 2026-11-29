@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
-import { agentConfigSchema, type PublishResult } from '@voice/contracts';
+import { agentConfigSchema, getPublishReadiness, type PublishResult } from '@voice/contracts';
 
 import type { AgentsRepository } from '../../adapters/repositories/agents.js';
 import type { SessionsRepository } from '../../adapters/repositories/sessions.js';
@@ -30,7 +30,7 @@ export class PublishService {
     if (!agent) {
       throw notFound('Agent not found');
     }
-    agentConfigSchema.parse(agent.draftConfig);
+    const config = agentConfigSchema.parse(agent.draftConfig);
     if (
       this.options.nodeEnv === 'production' &&
       (this.options.aiMode !== 'live' || !this.options.publicEnabled)
@@ -39,6 +39,18 @@ export class PublishService {
         403,
         'PUBLIC_DISABLED',
         'Publishing in production requires live AI and public access enabled',
+      );
+    }
+
+    const readiness = getPublishReadiness(config);
+    const missing = readiness.checks
+      .filter((check) => check.blocking && !check.complete)
+      .map((check) => check.label);
+    if (missing.length > 0) {
+      throw new HttpError(
+        422,
+        'PUBLISH_NOT_READY',
+        `Complete before publishing: ${missing.join(', ')}`,
       );
     }
 

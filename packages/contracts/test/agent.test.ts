@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   agentConfigSchema,
   createAgentRequestSchema,
+  getPublishReadiness,
   isValidTimeZone,
   listAgentsQuerySchema,
   updateAgentRequestSchema,
@@ -50,6 +51,25 @@ describe('agentConfigSchema', () => {
     expect(() =>
       agentConfigSchema.parse({ ...validConfig, businessName: 'x'.repeat(81) }),
     ).toThrow();
+  });
+
+  it('supports structured business information and readiness checks', () => {
+    const parsed = agentConfigSchema.parse({
+      ...validConfig,
+      businessProfile: {
+        location: '12 Main Street',
+        services: [
+          { name: 'Haircut', description: 'A cut and finish', price: '₹800', durationMinutes: 45 },
+        ],
+        hours: [{ day: 'Monday', open: '09:00', close: '18:00', closed: false }],
+        bookingPolicy: 'Confirm the visitor name before booking.',
+      },
+    });
+    expect(parsed.businessProfile?.services[0]?.name).toBe('Haircut');
+    expect(getPublishReadiness(parsed).ready).toBe(true);
+    expect(
+      getPublishReadiness({ ...parsed, contactInfo: '', businessProfile: undefined }).ready,
+    ).toBe(false);
   });
 });
 

@@ -1,7 +1,15 @@
 'use client';
 
-import type { AgentConfig, Faq } from '@voice/contracts';
+import type {
+  AgentConfig,
+  BusinessHour,
+  BusinessProfile,
+  BusinessService,
+  Faq,
+} from '@voice/contracts';
 import { useState, type FormEvent, type ReactNode } from 'react';
+
+import { agentTemplates } from '@/lib/agent-templates';
 
 export interface AgentFormValues {
   name: string;
@@ -13,11 +21,13 @@ export function AgentForm({
   submitLabel,
   onSubmit,
   onArchive,
+  showTemplates = false,
 }: {
   initial?: AgentFormValues;
   submitLabel: string;
   onSubmit: (values: AgentFormValues) => Promise<void>;
   onArchive?: () => Promise<void>;
+  showTemplates?: boolean;
 }) {
   const config = initial?.config;
   const [name, setName] = useState(initial?.name ?? '');
@@ -29,8 +39,47 @@ export function AgentForm({
   const [voicePreference, setVoicePreference] = useState(config?.voicePreference ?? '');
   const [bookingEnabled, setBookingEnabled] = useState(config?.bookingEnabled ?? false);
   const [faqs, setFaqs] = useState<Faq[]>(config?.faqs ?? []);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() =>
+    config?.businessProfile ? { ...config.businessProfile } : emptyBusinessProfile(),
+  );
+  const [selectedTemplate, setSelectedTemplate] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  function applyTemplate(templateId: string) {
+    setSelectedTemplate(templateId);
+    const template = agentTemplates.find((item) => item.id === templateId);
+    if (!template) return;
+    const templateConfig = template.config;
+    setName(template.agentName);
+    setBusinessName(templateConfig.businessName);
+    setSystemPrompt(templateConfig.systemPrompt);
+    setTimezone(templateConfig.timezone);
+    setOpeningInfo(templateConfig.openingInfo);
+    setContactInfo(templateConfig.contactInfo);
+    setVoicePreference(templateConfig.voicePreference ?? '');
+    setBookingEnabled(templateConfig.bookingEnabled);
+    setFaqs(templateConfig.faqs);
+    setBusinessProfile(templateConfig.businessProfile ?? emptyBusinessProfile());
+  }
+
+  function updateService(index: number, patch: Partial<BusinessService>) {
+    setBusinessProfile((previous) => ({
+      ...previous,
+      services: previous.services.map((service, itemIndex) =>
+        itemIndex === index ? { ...service, ...patch } : service,
+      ),
+    }));
+  }
+
+  function updateHour(index: number, patch: Partial<BusinessHour>) {
+    setBusinessProfile((previous) => ({
+      ...previous,
+      hours: previous.hours.map((hour, itemIndex) =>
+        itemIndex === index ? { ...hour, ...patch } : hour,
+      ),
+    }));
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,6 +99,10 @@ export function AgentForm({
       setError('Every FAQ needs a question and an answer.');
       return;
     }
+    if (businessProfile.services.some((service) => !service.name.trim())) {
+      setError('Every service needs a name, or remove the empty service.');
+      return;
+    }
 
     setBusy(true);
     try {
@@ -66,6 +119,7 @@ export function AgentForm({
           contactInfo,
           faqs,
           bookingEnabled,
+          businessProfile,
         },
       });
     } catch (submitError) {
@@ -77,6 +131,31 @@ export function AgentForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      {showTemplates ? (
+        <section className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
+          <label htmlFor="agent-template" className="block text-sm font-medium text-neutral-800">
+            Start with a template
+          </label>
+          <p className="mt-1 text-xs text-neutral-500">
+            Prefill common services, hours, FAQs, and a starting tone. You can edit everything
+            below.
+          </p>
+          <select
+            id="agent-template"
+            value={selectedTemplate}
+            onChange={(event) => applyTemplate(event.target.value)}
+            className={`${inputClass} mt-3 bg-white`}
+          >
+            <option value="">Choose a business type…</option>
+            {agentTemplates.map((template) => (
+              <option key={template.id} value={template.id}>
+                {template.name} — {template.description}
+              </option>
+            ))}
+          </select>
+        </section>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Agent name" htmlFor="agent-name">
           <input
@@ -101,6 +180,165 @@ export function AgentForm({
           />
         </Field>
       </div>
+
+      <section className="space-y-4 rounded-md border border-neutral-200 p-4">
+        <div>
+          <h2 className="text-sm font-medium text-neutral-800">Business information</h2>
+          <p className="mt-1 text-xs text-neutral-500">
+            Structured facts help your receptionist answer consistently without relying on a long
+            prompt.
+          </p>
+        </div>
+        <Field label="Location" htmlFor="business-location">
+          <input
+            id="business-location"
+            value={businessProfile.location}
+            onChange={(event) =>
+              setBusinessProfile((previous) => ({ ...previous, location: event.target.value }))
+            }
+            maxLength={240}
+            placeholder="e.g. 12 Main Street, Bengaluru"
+            className={inputClass}
+          />
+        </Field>
+        <div className="space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-medium text-neutral-800">Services</h3>
+              <p className="text-xs text-neutral-500">Add the services visitors can ask about.</p>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setBusinessProfile((previous) => ({
+                  ...previous,
+                  services: [
+                    ...previous.services,
+                    { name: '', description: '', price: '', durationMinutes: null },
+                  ],
+                }))
+              }
+              disabled={businessProfile.services.length >= 20}
+              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:text-neutral-400"
+            >
+              Add service
+            </button>
+          </div>
+          {businessProfile.services.length === 0 ? (
+            <p className="text-sm text-neutral-500">No services added yet.</p>
+          ) : null}
+          {businessProfile.services.map((service, index) => (
+            <div
+              key={index}
+              className="grid gap-2 rounded-md border border-neutral-200 p-3 sm:grid-cols-2"
+            >
+              <input
+                aria-label={`Service ${index + 1} name`}
+                value={service.name}
+                onChange={(event) => updateService(index, { name: event.target.value })}
+                maxLength={80}
+                placeholder="Service name"
+                className={inputClass}
+              />
+              <input
+                aria-label={`Service ${index + 1} price`}
+                value={service.price}
+                onChange={(event) => updateService(index, { price: event.target.value })}
+                maxLength={40}
+                placeholder="Price, e.g. ₹800"
+                className={inputClass}
+              />
+              <input
+                aria-label={`Service ${index + 1} description`}
+                value={service.description}
+                onChange={(event) => updateService(index, { description: event.target.value })}
+                maxLength={240}
+                placeholder="Short description"
+                className={inputClass}
+              />
+              <div className="flex gap-2">
+                <input
+                  aria-label={`Service ${index + 1} duration`}
+                  type="number"
+                  min={5}
+                  max={480}
+                  step={5}
+                  value={service.durationMinutes ?? ''}
+                  onChange={(event) =>
+                    updateService(index, {
+                      durationMinutes: event.target.value ? Number(event.target.value) : null,
+                    })
+                  }
+                  placeholder="Minutes"
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setBusinessProfile((previous) => ({
+                      ...previous,
+                      services: previous.services.filter((_, itemIndex) => itemIndex !== index),
+                    }))
+                  }
+                  className="shrink-0 px-2 text-sm text-red-700 hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium text-neutral-800">Weekly hours</h3>
+          <div className="space-y-2">
+            {businessProfile.hours.map((hour, index) => (
+              <div
+                key={hour.day}
+                className="grid items-center gap-2 sm:grid-cols-[7rem_1fr_1fr_auto]"
+              >
+                <span className="text-sm text-neutral-700">{hour.day}</span>
+                <input
+                  aria-label={`${hour.day} opening time`}
+                  type="time"
+                  value={hour.open}
+                  disabled={hour.closed}
+                  onChange={(event) => updateHour(index, { open: event.target.value })}
+                  className={inputClass}
+                />
+                <input
+                  aria-label={`${hour.day} closing time`}
+                  type="time"
+                  value={hour.close}
+                  disabled={hour.closed}
+                  onChange={(event) => updateHour(index, { close: event.target.value })}
+                  className={inputClass}
+                />
+                <label className="flex items-center gap-2 text-xs text-neutral-600">
+                  <input
+                    type="checkbox"
+                    checked={hour.closed}
+                    onChange={(event) => updateHour(index, { closed: event.target.checked })}
+                  />
+                  Closed
+                </label>
+              </div>
+            ))}
+          </div>
+        </div>
+        <Field label="Booking policy" htmlFor="booking-policy">
+          <textarea
+            id="booking-policy"
+            value={businessProfile.bookingPolicy}
+            onChange={(event) =>
+              setBusinessProfile((previous) => ({ ...previous, bookingPolicy: event.target.value }))
+            }
+            maxLength={500}
+            rows={2}
+            placeholder="e.g. Ask for the visitor name and confirm the exact slot before booking."
+            className={inputClass}
+          />
+        </Field>
+      </section>
 
       <Field label="System prompt" htmlFor="system-prompt">
         <textarea
@@ -167,7 +405,7 @@ export function AgentForm({
           checked={bookingEnabled}
           onChange={(event) => setBookingEnabled(event.target.checked)}
         />
-        Booking enabled (booking tools arrive in a later milestone)
+        Enable appointment booking
       </label>
 
       <section className="space-y-3">
@@ -291,3 +529,14 @@ function Field({
 
 const inputClass =
   'w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-neutral-900 focus:outline-none';
+
+function emptyBusinessProfile(): BusinessProfile {
+  return {
+    location: '',
+    services: [],
+    hours: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(
+      (day) => ({ day: day as BusinessHour['day'], open: '09:00', close: '17:00', closed: false }),
+    ),
+    bookingPolicy: '',
+  };
+}
