@@ -439,3 +439,21 @@ Checks:
 - `pnpm --filter @voice/api test` → 29 passed.
 
 Next: Real usage/cost metering and provider-cost visibility require new persisted usage events; intentionally deferred until the spend-accounting fixes are implemented.
+
+## Phase 7 — privacy and trust path (2026-11-29)
+
+Changed:
+- Removed the fake `privacy@example.com` contact from the public notice.
+- Added `NEXT_PUBLIC_PRIVACY_CONTACT` configuration with a safe operator fallback and documented it in environment configuration.
+- Linked the public AI disclosure directly to the privacy notice.
+- Updated the notice language so the operator’s reviewed business identity, provider list and contact address are explicit launch requirements.
+
+Checks:
+- `pnpm --filter @voice/contracts build` → success.
+- `pnpm --filter @voice/web typecheck` → success.
+- `pnpm --filter @voice/api typecheck` → success.
+- `pnpm lint` → success.
+- `pnpm --filter @voice/web test` → 7 passed.
+- `pnpm --filter @voice/api test` → 29 passed.
+
+Next: Fix the previously identified cost-accounting and deployment-hardening blockers before paid/public launch.

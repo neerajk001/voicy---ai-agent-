@@ -8,6 +8,7 @@ Implement Zod environment validation, safe startup failure, typed config. Commit
 | NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY | empty | Public key; required for real auth |
 | CLERK_SECRET_KEY | empty | Next server only if Clerk setup requires; never NEXT_PUBLIC |
 | NEXT_PUBLIC_APP_URL | http://localhost:3000 | Public origin; HTTPS prod |
+| NEXT_PUBLIC_PRIVACY_CONTACT | the Voicy operator | Public deletion/privacy contact; replace with the operator’s reviewed address before launch |
 | API_INTERNAL_URL | http://localhost:4000 | Server/dev proxy only; prod internal API service |
 
 ## API

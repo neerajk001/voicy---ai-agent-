@@ -4,6 +4,8 @@ export const metadata: Metadata = {
   title: 'Privacy notice · Voicy',
 };
 
+const privacyContact = process.env.NEXT_PUBLIC_PRIVACY_CONTACT ?? 'the Voicy operator';
+
 export default function PrivacyPage() {
   return (
     <main className="workspace-page privacy-page">
@@ -15,9 +17,8 @@ export default function PrivacyPage() {
       </header>
       <div className="privacy-content">
         <p className="privacy-alert">
-          LAUNCH BLOCKER: the contact address and business identity below are placeholders. Replace
-          them and have the operator review this notice before enabling public access or live
-          providers.
+          Review the contact address and business identity with the operator before enabling public
+          access or live providers.
         </p>
 
         <section>
@@ -68,7 +69,7 @@ export default function PrivacyPage() {
             configuration and a retention command. A business owner can delete a session and its
             transcript from the dashboard. Backups may retain deleted rows until rotation. To
             request deletion, contact the operator at{' '}
-            <span className="font-medium">privacy@example.com (placeholder)</span>.
+            <span className="font-medium">{privacyContact}</span>.
           </p>
         </section>
 
@@ -91,8 +92,8 @@ export default function PrivacyPage() {
         </section>
 
         <p className="privacy-footnote">
-          This notice is a template for a fictional demo business; it is not legal advice and must
-          be reviewed before production use.
+          This notice is a product template, not legal advice. The operator should review it and
+          provide the final business identity, provider list, and contact address before launch.
         </p>
       </div>
     </main>

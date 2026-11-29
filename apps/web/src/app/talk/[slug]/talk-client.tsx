@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { BookingReceipt, OfferDto } from '@voice/contracts';
+import Link from 'next/link';
 import { useCallback, useReducer, useState, type FormEvent } from 'react';
 
 import { BookingOfferCard } from '@/components/booking/booking-offer-card';
@@ -259,7 +260,10 @@ export function TalkClient({ slug }: { slug: string }) {
         <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           You are talking to an AI assistant. Your message is sent to third-party speech and
           language providers for processing; this app does not retain raw audio. Transcripts are
-          stored for a limited retention period and can be deleted by the business.
+          stored for a limited retention period and can be deleted by the business.{' '}
+          <Link href="/privacy" className="font-medium underline underline-offset-2">
+            Read the privacy notice.
+          </Link>
         </p>
       </header>
 
