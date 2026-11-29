@@ -26,7 +26,7 @@ export function SiteHeader() {
         {isClerkConfigured() ? (
           <HeaderAuth />
         ) : (
-          <span className="text-xs text-neutral-500">Auth not configured</span>
+          <span className="text-xs text-neutral-600">Auth not configured</span>
         )}
       </div>
     </header>
