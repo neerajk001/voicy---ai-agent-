@@ -67,6 +67,7 @@ Open assumptions: VPS OS/resources/domain/existing services unknown; database ch
 
 - New-agent workspace uses the Voicy landing-page visual language with a focused form card, setup guidance panel, violet/lime accents and responsive stacking. Existing AgentForm fields and submit behavior remain the source of truth.
 - New-agent workspace follows the approved reference direction with a dark charcoal shell, amber waveform accent, compact three-step setup rail and restrained bento cards. The Voicy waveform mark replaces decorative sparkle treatment.
+- Dashboard, Agents and Privacy use the same charcoal/amber workspace shell with route-aware amber navigation and responsive bento/list surfaces. Existing data and action contracts remain unchanged.
 
 
 

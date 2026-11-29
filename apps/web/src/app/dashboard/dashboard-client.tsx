@@ -14,18 +14,16 @@ export function DashboardClient() {
   });
 
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-8 px-6 py-10">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+    <main className="workspace-page dashboard-page">
+      <header className="workspace-hero">
+        <div>
+          <p className="workspace-eyebrow">Voicy workspace</p>
+          <h1>Dashboard</h1>
           <p className="text-sm text-neutral-600">
             Agents, private test sessions and booking tools build up across milestones.
           </p>
         </div>
-        <Link
-          href="/agents/new"
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
-        >
+        <Link href="/agents/new" className="workspace-primary">
           New agent
         </Link>
       </header>
@@ -38,11 +36,11 @@ export function DashboardClient() {
       ) : null}
 
       {agents.data ? (
-        <section aria-labelledby="summary-heading" className="space-y-3">
-          <h2 id="summary-heading" className="text-sm font-medium text-neutral-700">
+        <section aria-labelledby="summary-heading" className="workspace-section">
+          <h2 id="summary-heading" className="workspace-section-title">
             Active agents
           </h2>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="workspace-metrics">
             <Metric label="Active agents" value={String(agents.data.items.length)} />
             <Metric
               label="Published"
@@ -54,8 +52,8 @@ export function DashboardClient() {
       ) : null}
 
       {agents.data ? (
-        <section aria-labelledby="recent-heading" className="space-y-3">
-          <h2 id="recent-heading" className="text-sm font-medium text-neutral-700">
+        <section aria-labelledby="recent-heading" className="workspace-section">
+          <h2 id="recent-heading" className="workspace-section-title">
             Recent agents
           </h2>
           {agents.data.items.length === 0 ? (
@@ -63,25 +61,19 @@ export function DashboardClient() {
               No agents yet. Create one from the receptionist template to get started.
             </p>
           ) : (
-            <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
+            <ul className="workspace-list">
               {agents.data.items.slice(0, 5).map((agent) => (
                 <li key={agent.id} className="flex items-center justify-between gap-4 px-4 py-3">
-                  <div>
-                    <Link
-                      href={`/agents/${agent.id}`}
-                      className="text-sm font-medium hover:underline"
-                    >
+                  <div className="workspace-list-copy">
+                    <Link href={`/agents/${agent.id}`} className="workspace-list-title">
                       {agent.name}
                     </Link>
-                    <p className="text-xs text-neutral-500">
+                    <p className="workspace-meta">
                       {agent.published ? 'Published' : 'Draft'} · updated{' '}
                       {agent.updatedAt.slice(0, 10)}
                     </p>
                   </div>
-                  <Link
-                    href={`/agents/${agent.id}`}
-                    className="text-sm text-neutral-600 hover:underline"
-                  >
+                  <Link href={`/agents/${agent.id}`} className="workspace-link">
                     Edit
                   </Link>
                 </li>
@@ -96,9 +88,9 @@ export function DashboardClient() {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white px-4 py-3">
-      <p className="text-xs text-neutral-500">{label}</p>
-      <p className="text-xl font-semibold">{value}</p>
+    <div className="workspace-metric">
+      <p>{label}</p>
+      <strong>{value}</strong>
     </div>
   );
 }

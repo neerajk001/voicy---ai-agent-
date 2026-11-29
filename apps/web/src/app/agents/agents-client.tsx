@@ -21,13 +21,13 @@ export function AgentsClient() {
   });
 
   return (
-    <main className="mx-auto w-full max-w-5xl space-y-6 px-6 py-10">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Agents</h1>
-        <Link
-          href="/agents/new"
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700"
-        >
+    <main className="workspace-page agents-page">
+      <header className="workspace-hero compact">
+        <div>
+          <p className="workspace-eyebrow">Voicy workspace</p>
+          <h1>Agents</h1>
+        </div>
+        <Link href="/agents/new" className="workspace-primary">
           New agent
         </Link>
       </header>
@@ -51,26 +51,23 @@ export function AgentsClient() {
       ) : null}
 
       {agents.data && agents.data.items.length > 0 ? (
-        <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 bg-white">
+        <ul className="workspace-list">
           {agents.data.items.map((agent) => (
             <li
               key={agent.id}
               className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
             >
-              <div>
-                <Link href={`/agents/${agent.id}`} className="text-sm font-medium hover:underline">
+              <div className="workspace-list-copy">
+                <Link href={`/agents/${agent.id}`} className="workspace-list-title">
                   {agent.name}
                 </Link>
-                <p className="text-xs text-neutral-500">
+                <p className="workspace-meta">
                   {agent.published ? `Published · /talk/${agent.publicSlug ?? ''}` : 'Draft'} ·
                   updated {agent.updatedAt.slice(0, 10)}
                 </p>
               </div>
               <div className="flex items-center gap-3">
-                <Link
-                  href={`/agents/${agent.id}`}
-                  className="text-sm text-neutral-600 hover:underline"
-                >
+                <Link href={`/agents/${agent.id}`} className="workspace-link">
                   Edit
                 </Link>
                 <button
@@ -81,7 +78,7 @@ export function AgentsClient() {
                     }
                   }}
                   disabled={archive.isPending}
-                  className="text-sm text-red-700 hover:underline disabled:text-neutral-400"
+                  className="workspace-danger-link disabled:text-neutral-400"
                 >
                   Archive
                 </button>
