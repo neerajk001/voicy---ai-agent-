@@ -281,7 +281,7 @@ body:has(.privacy-page) > header a[href='/privacy'] {
   color: #6930c9;
 }
 .privacy-footnote {
-  color: #7a7a86 !important;
+  color: #5f5f6d !important;
 }
 @media (max-width: 700px) {
   .workspace-page {
