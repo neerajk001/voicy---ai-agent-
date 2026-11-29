@@ -85,6 +85,7 @@ export function AgentForm({
             onChange={(event) => setName(event.target.value)}
             maxLength={80}
             required
+            placeholder="e.g. AI Receptionist"
             className={inputClass}
           />
         </Field>
@@ -95,6 +96,7 @@ export function AgentForm({
             onChange={(event) => setBusinessName(event.target.value)}
             maxLength={80}
             required
+            placeholder="e.g. Acme Clinic"
             className={inputClass}
           />
         </Field>
@@ -107,6 +109,7 @@ export function AgentForm({
           onChange={(event) => setSystemPrompt(event.target.value)}
           maxLength={2000}
           rows={4}
+          placeholder="Describe what your agent should do, how it should behave, and what information it should share..."
           className={inputClass}
         />
       </Field>
@@ -117,6 +120,7 @@ export function AgentForm({
             id="timezone"
             value={timezone}
             onChange={(event) => setTimezone(event.target.value)}
+            placeholder="Asia/Kolkata"
             className={inputClass}
           />
         </Field>
@@ -126,6 +130,7 @@ export function AgentForm({
             value={voicePreference}
             onChange={(event) => setVoicePreference(event.target.value)}
             maxLength={200}
+            placeholder="Select a voice"
             className={inputClass}
           />
         </Field>
@@ -139,6 +144,7 @@ export function AgentForm({
             onChange={(event) => setOpeningInfo(event.target.value)}
             maxLength={500}
             rows={3}
+            placeholder="e.g. Business hours, services, location..."
             className={inputClass}
           />
         </Field>
@@ -149,6 +155,7 @@ export function AgentForm({
             onChange={(event) => setContactInfo(event.target.value)}
             maxLength={500}
             rows={3}
+            placeholder="e.g. Phone, email, website..."
             className={inputClass}
           />
         </Field>
@@ -233,6 +240,7 @@ export function AgentForm({
           className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
         >
           {busy ? 'Saving…' : submitLabel}
+          {!busy ? '  →' : ''}
         </button>
         {onArchive ? (
           <button

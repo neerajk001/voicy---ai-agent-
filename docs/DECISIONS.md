@@ -66,6 +66,7 @@
 Open assumptions: VPS OS/resources/domain/existing services unknown; database choice subject to owner; monthly AI budget unknown (default zero); real auth credentials and current model availability unverified; target Chromium first; single-owner tenancy; English-first; fixed 30-minute slots. These are proposed defaults, not user-confirmed business requirements. Record future decisions with context, alternatives, consequences and date; obtain approval for material scope changes.
 
 - New-agent workspace uses the Voicy landing-page visual language with a focused form card, setup guidance panel, violet/lime accents and responsive stacking. Existing AgentForm fields and submit behavior remain the source of truth.
+- New-agent workspace follows the approved reference direction with a dark charcoal shell, amber waveform accent, compact three-step setup rail and restrained bento cards. The Voicy waveform mark replaces decorative sparkle treatment.
 
 
 

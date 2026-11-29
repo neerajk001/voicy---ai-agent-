@@ -359,3 +359,225 @@ body:has(.new-agent-shell) > header {
     font-size: 2.7rem;
   }
 }
+
+/* Reference direction: a restrained dark workspace with one amber accent. */
+body:has(.new-agent-shell) > header {
+  background: #0d0d0d;
+  border-bottom-color: #292929;
+  color: #f5f5f5;
+}
+body:has(.new-agent-shell) > header a {
+  color: #e8e8e8;
+}
+body:has(.new-agent-shell) > header a:hover {
+  color: #ffb52e;
+}
+.new-agent-shell {
+  background: #0d0d0d;
+  color: #f5f5f5;
+}
+.new-agent-hero {
+  align-items: center;
+}
+.new-agent-back {
+  color: #b5b5b5;
+}
+.new-agent-eyebrow {
+  color: #ffb52e;
+}
+.new-agent-eyebrow img {
+  background: #ffb52e;
+}
+.new-agent-hero h1 {
+  color: #f5f5f5;
+  font-size: clamp(2.5rem, 5vw, 4.5rem);
+}
+.new-agent-hero h1 em,
+.new-agent-guide h2 em {
+  color: #ffb52e;
+  font-style: normal;
+}
+.new-agent-lede {
+  color: #bcbcbc;
+}
+.new-agent-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 240px;
+  height: 120px;
+}
+.new-agent-wave i {
+  display: block;
+  width: 12px;
+  border-radius: 3px;
+  background: #ffb52e;
+  opacity: 0.86;
+}
+.new-agent-steps {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  gap: 18px;
+  margin: 0 0 26px;
+}
+.new-agent-steps > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #bdbdbd;
+}
+.new-agent-steps > div.active {
+  color: #fff;
+}
+.new-agent-steps b {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: #303030;
+  color: #eee;
+  font-size: 0.85rem;
+}
+.new-agent-steps .active b {
+  background: #ffb52e;
+  color: #111;
+}
+.new-agent-steps strong,
+.new-agent-steps small {
+  display: block;
+}
+.new-agent-steps strong {
+  font-size: 0.88rem;
+}
+.new-agent-steps small {
+  color: #898989;
+  font-size: 0.75rem;
+  margin-top: 3px;
+}
+.new-agent-steps > i {
+  height: 1px;
+  background: #555;
+}
+.new-agent-layout {
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 30px;
+}
+.new-agent-form-card,
+.new-agent-guide {
+  border-color: #454545;
+  border-radius: 20px;
+  background: #171717;
+  box-shadow: none;
+}
+.new-agent-form-card {
+  padding: clamp(22px, 3vw, 40px);
+}
+.new-agent-card-heading {
+  border-bottom-color: #3a3a3a;
+}
+.new-agent-card-heading h2,
+.new-agent-card-heading p {
+  color: #fff;
+}
+.new-agent-card-heading p {
+  color: #9c9c9c;
+}
+.new-agent-step {
+  background: #303030;
+  color: #fff;
+}
+.new-agent-form-card label {
+  color: #f1f1f1;
+}
+.new-agent-form-card input,
+.new-agent-form-card textarea {
+  border-color: #555 !important;
+  background: #242424;
+  color: #f7f7f7;
+}
+.new-agent-form-card input::placeholder,
+.new-agent-form-card textarea::placeholder {
+  color: #8d8d8d;
+}
+.new-agent-form-card input:focus,
+.new-agent-form-card textarea:focus {
+  border-color: #ffb52e !important;
+  box-shadow: 0 0 0 3px #ffb52e2b;
+}
+.new-agent-form-card form > label {
+  border-color: #4a4a4a;
+  background: #202020;
+  color: #f1f1f1;
+}
+.new-agent-form-card form > label input {
+  accent-color: #ffb52e;
+}
+.new-agent-form-card section h2 {
+  color: #fff;
+}
+.new-agent-form-card section > p {
+  color: #909090;
+}
+.new-agent-form-card section > div.rounded-md {
+  border-color: #4a4a4a;
+  background: #202020;
+}
+.new-agent-form-card button[type='submit'] {
+  background: #ffb52e;
+  color: #111;
+  box-shadow: none;
+}
+.new-agent-form-card button[type='submit']:hover {
+  background: #ffc44f;
+}
+.new-agent-form-card button[type='button'] {
+  border-color: #555;
+  color: #f1f1f1;
+}
+.new-agent-guide {
+  background: #171717;
+}
+.new-agent-guide-mark {
+  background: #ffb52e;
+}
+.new-agent-guide .new-agent-eyebrow {
+  color: #d5d5d5;
+}
+.new-agent-guide h2 {
+  color: #fff;
+  max-width: 12ch;
+}
+.new-agent-guide > p {
+  color: #b7b7b7;
+}
+.new-agent-guide-list {
+  border-top-color: #414141;
+}
+.new-agent-guide-list > div > span {
+  border-radius: 8px;
+  background: #3b3322;
+  color: #ffb52e;
+}
+.new-agent-guide-list small {
+  color: #999;
+}
+.new-agent-guide-note {
+  background: #242424;
+}
+.new-agent-guide-note > span {
+  color: #ffb52e;
+}
+.new-agent-guide-note p {
+  color: #aaa;
+}
+.new-agent-guide-note b {
+  color: #f4f4f4;
+}
+@media (max-width: 850px) {
+  .new-agent-wave {
+    display: none;
+  }
+}

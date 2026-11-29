@@ -32,27 +32,50 @@ export function NewAgentClient() {
             <p className="new-agent-eyebrow">
               <BrandMark /> Voicy workspace
             </p>
-            <h1>Build your receptionist.</h1>
+            <h1>
+              Build your <em>receptionist.</em>
+            </h1>
             <p className="new-agent-lede">
               Give your business a voice that answers clearly, shares the right details, and is
               ready for a private test.
             </p>
           </div>
-          <div className="new-agent-status" aria-label="Agent setup progress">
-            <span className="new-agent-status-icon">
-              <BrandMark />
-            </span>
-            <div>
-              <b>Setup in progress</b>
-              <small>One focused step to get started</small>
-            </div>
+          <div className="new-agent-wave" aria-hidden="true">
+            {[18, 34, 52, 78, 45, 30, 62, 38, 84, 45, 25, 50, 33].map((height, index) => (
+              <i key={index} style={{ height: `${height}%` }} />
+            ))}
           </div>
         </header>
+        <div className="new-agent-steps" aria-label="Agent setup steps">
+          <div className="active">
+            <b>01</b>
+            <span>
+              <strong>Business details</strong>
+              <small>Set up your agent</small>
+            </span>
+          </div>
+          <i />
+          <div>
+            <b>02</b>
+            <span>
+              <strong>Voice &amp; behavior</strong>
+              <small>Choose tone and style</small>
+            </span>
+          </div>
+          <i />
+          <div>
+            <b>03</b>
+            <span>
+              <strong>Review</strong>
+              <small>Confirm and create</small>
+            </span>
+          </div>
+        </div>
         <div className="new-agent-layout">
           <section className="new-agent-form-card" aria-labelledby="details-heading">
             <div className="new-agent-card-heading">
               <div>
-                <span className="new-agent-step">01</span>
+                <span className="new-agent-step">▦</span>
                 <div>
                   <h2 id="details-heading">Business details</h2>
                   <p>Start with the information visitors should hear first.</p>
@@ -66,28 +89,30 @@ export function NewAgentClient() {
               <BrandMark />
             </div>
             <p className="new-agent-eyebrow">Your first conversation</p>
-            <h2>Make every hello feel handled.</h2>
-            <p>These details become the starting point for your private playground.</p>
+            <h2>
+              Make every hello feel <em>handled.</em>
+            </h2>
+            <p>A smart, friendly receptionist for your business.</p>
             <div className="new-agent-guide-list">
               <div>
-                <span>✓</span>
+                <span>⌁</span>
                 <p>
                   <b>Clear answers</b>
-                  <small>Hours, services, and FAQs in one place.</small>
+                  <small>Share hours, services, and FAQs instantly.</small>
                 </p>
               </div>
               <div>
-                <span>✓</span>
+                <span>♧</span>
                 <p>
                   <b>A warm welcome</b>
-                  <small>Set the tone with your own receptionist prompt.</small>
+                  <small>Set the right tone with your own prompt.</small>
                 </p>
               </div>
               <div>
-                <span>✓</span>
+                <span>▣</span>
                 <p>
                   <b>Private testing</b>
-                  <small>Refine the experience before you share it.</small>
+                  <small>Try it out and refine before going live.</small>
                 </p>
               </div>
             </div>

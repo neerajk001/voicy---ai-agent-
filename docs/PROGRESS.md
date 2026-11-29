@@ -316,6 +316,7 @@ Next: provide VPS host/user + key, domain/DNS, then run the manual deploy and ve
 Next: finish M06 gaps above; M07 remains blocked pending owner approval, VPS specs, credentials, model/pricing and budget.
 
 - Redesigned `/agents/new` with the Voicy workspace shell, branded setup hero, guidance panel, responsive form card, focus states and preserved AgentForm behavior. Local build, lint and TypeScript checks passed. Deployed through CI/CD in commit `d1fd587`.
+- Updated `/agents/new` to the approved dark/amber reference direction, added waveform setup rail and form placeholders, and removed gradients from the workspace. Local production build passed. Pending CI/CD deployment.
 
 
 
