@@ -9,7 +9,7 @@ body:has(.new-agent-shell) > header {
   min-height: calc(100vh - 65px);
   padding: clamp(28px, 5vw, 64px) 20px 84px;
   color: #17131d;
-  background: radial-gradient(circle at 82% 8%, #eee1ff 0, transparent 28%), #faf9fc;
+  background: #faf9fc;
 }
 .new-agent-wrap {
   width: min(1120px, 100%);
@@ -79,8 +79,11 @@ body:has(.new-agent-shell) > header {
   height: 34px;
   border-radius: 11px;
   background: #e4d1ff;
-  color: #7138d5;
-  font-size: 1.2rem;
+}
+.new-agent-status-icon img {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
 }
 .new-agent-status b,
 .new-agent-status small {
@@ -212,21 +215,11 @@ body:has(.new-agent-shell) > header {
 }
 .new-agent-guide {
   padding: 25px;
-  background: linear-gradient(155deg, #251c30, #17131d);
+  background: #201a28;
   color: #fff;
   position: sticky;
   top: 20px;
   overflow: hidden;
-}
-.new-agent-guide:after {
-  content: '';
-  position: absolute;
-  width: 180px;
-  height: 180px;
-  border-radius: 50%;
-  background: #8c50ee24;
-  right: -75px;
-  top: -75px;
 }
 .new-agent-guide-mark {
   display: grid;
@@ -297,7 +290,7 @@ body:has(.new-agent-shell) > header {
 .new-agent-guide-note {
   display: flex;
   gap: 9px;
-  background: #ffffff0d;
+  background: #2b2335;
   border-radius: 14px;
   padding: 12px;
   margin-top: 16px;

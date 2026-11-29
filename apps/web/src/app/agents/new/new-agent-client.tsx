@@ -39,7 +39,9 @@ export function NewAgentClient() {
             </p>
           </div>
           <div className="new-agent-status" aria-label="Agent setup progress">
-            <span className="new-agent-status-icon">✦</span>
+            <span className="new-agent-status-icon">
+              <BrandMark />
+            </span>
             <div>
               <b>Setup in progress</b>
               <small>One focused step to get started</small>
