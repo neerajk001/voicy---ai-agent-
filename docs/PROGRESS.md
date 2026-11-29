@@ -422,3 +422,20 @@ Checks:
 - `pnpm --filter @voice/api test` → 29 passed.
 
 Next: Phase 6 — deeper analytics funnel and usage/cost visibility.
+
+## Phase 6 — actionable analytics funnel (2026-11-29)
+
+Changed:
+- Added total turns, answer-success rate, and booking-conversion rate to the analytics contract and repository output.
+- Added explanatory analytics copy so owners understand how the rates are calculated.
+- Kept the existing latency, error-rate, session, and booking metrics intact.
+
+Checks:
+- `pnpm --filter @voice/contracts build` → success.
+- `pnpm --filter @voice/web typecheck` → success.
+- `pnpm --filter @voice/api typecheck` → success.
+- `pnpm lint` → success.
+- `pnpm --filter @voice/web test` → 7 passed.
+- `pnpm --filter @voice/api test` → 29 passed.
+
+Next: Real usage/cost metering and provider-cost visibility require new persisted usage events; intentionally deferred until the spend-accounting fixes are implemented.

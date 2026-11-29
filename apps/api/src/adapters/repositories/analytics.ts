@@ -50,12 +50,17 @@ export class PrismaAnalyticsRepository implements AnalyticsRepository {
         AND t."backendMs" IS NOT NULL`;
 
     const totalTurns = successfulTurns + failedTurns;
+    const turnSuccessRate = totalTurns > 0 ? successfulTurns / totalTurns : null;
+    const bookingConversionRate = sessionCount > 0 ? confirmedBookings / sessionCount : null;
     const latencies = latency[0];
     return {
       sessionCount,
+      turnCount: totalTurns,
       successfulTurns,
       failedTurns,
       confirmedBookings,
+      turnSuccessRate,
+      bookingConversionRate,
       errorRate: totalTurns > 0 ? failedTurns / totalTurns : null,
       backendLatencyP50Ms: latencies?.p50 ?? null,
       backendLatencyP95Ms: latencies?.p95 ?? null,

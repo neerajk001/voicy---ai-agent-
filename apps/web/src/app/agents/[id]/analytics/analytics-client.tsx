@@ -79,6 +79,7 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric label="Sessions" value={metrics ? String(metrics.sessionCount) : null} />
+        <Metric label="Total turns" value={metrics ? String(metrics.turnCount) : null} />
         <Metric label="Successful turns" value={metrics ? String(metrics.successfulTurns) : null} />
         <Metric label="Failed turns" value={metrics ? String(metrics.failedTurns) : null} />
         <Metric
@@ -88,6 +89,22 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
         <Metric
           label="Error rate"
           value={metrics?.errorRate == null ? null : `${(metrics.errorRate * 100).toFixed(1)}%`}
+        />
+        <Metric
+          label="Answer success"
+          value={
+            metrics?.turnSuccessRate == null
+              ? null
+              : `${(metrics.turnSuccessRate * 100).toFixed(1)}%`
+          }
+        />
+        <Metric
+          label="Booking conversion"
+          value={
+            metrics?.bookingConversionRate == null
+              ? null
+              : `${(metrics.bookingConversionRate * 100).toFixed(1)}%`
+          }
         />
         <Metric
           label="Backend p50"
@@ -105,6 +122,14 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
               : `${Math.round(metrics.backendLatencyP95Ms)} ms`
           }
         />
+      </section>
+      <section className="rounded-lg border border-neutral-200 bg-white p-4">
+        <h2 className="text-sm font-medium text-neutral-800">What these numbers mean</h2>
+        <p className="mt-1 text-xs leading-5 text-neutral-600">
+          Answer success is successful turns divided by all completed turns. Booking conversion is
+          confirmed bookings divided by sessions in the selected range. Use the failed-turn list to
+          find questions that need better services or FAQs.
+        </p>
       </section>
       <p className="text-xs text-neutral-500">
         Metrics are computed from stored rows for the selected UTC range; sandbox receipts are not

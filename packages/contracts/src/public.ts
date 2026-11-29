@@ -69,9 +69,12 @@ export interface PublicSessionCreated {
 
 export interface AnalyticsMetrics {
   sessionCount: number;
+  turnCount: number;
   successfulTurns: number;
   failedTurns: number;
   confirmedBookings: number;
+  turnSuccessRate: number | null;
+  bookingConversionRate: number | null;
   errorRate: number | null;
   backendLatencyP50Ms: number | null;
   backendLatencyP95Ms: number | null;
