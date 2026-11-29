@@ -354,3 +354,18 @@ Checks:
 - `pnpm build` → blocked locally by a Windows EBUSY lock in generated `apps/web/.next/standalone`; package builds and all type/test gates pass. CI remains the production build authority.
 
 Next: Phase 2 — draft save safety, unsaved-change protection and revision/publish-state clarity.
+
+## Phase 2 — draft safety and publish-state clarity (2026-11-29)
+
+Changed:
+- Added serialized draft snapshots to the shared agent form so edits show an explicit unsaved state.
+- Added browser navigation protection while a draft is dirty, save feedback with a timestamp, and disabled the edit save button when there is nothing new to persist.
+- Added a clear live-versus-draft status in the publishing card by comparing the agent update timestamp with the published snapshot timestamp.
+
+Checks:
+- `pnpm --filter @voice/contracts build` → success.
+- `pnpm --filter @voice/web typecheck` → success.
+- `pnpm lint` → success.
+- `pnpm --filter @voice/web test` → 7 passed.
+
+Next: Phase 3 — booking workflow improvements and timezone-safe customer confirmations.

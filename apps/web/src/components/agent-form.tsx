@@ -7,7 +7,7 @@ import type {
   BusinessService,
   Faq,
 } from '@voice/contracts';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
 import { agentTemplates } from '@/lib/agent-templates';
 
@@ -29,22 +29,51 @@ export function AgentForm({
   onArchive?: () => Promise<void>;
   showTemplates?: boolean;
 }) {
-  const config = initial?.config;
-  const [name, setName] = useState(initial?.name ?? '');
-  const [businessName, setBusinessName] = useState(config?.businessName ?? '');
-  const [systemPrompt, setSystemPrompt] = useState(config?.systemPrompt ?? '');
-  const [timezone, setTimezone] = useState(config?.timezone ?? 'Asia/Kolkata');
-  const [openingInfo, setOpeningInfo] = useState(config?.openingInfo ?? '');
-  const [contactInfo, setContactInfo] = useState(config?.contactInfo ?? '');
-  const [voicePreference, setVoicePreference] = useState(config?.voicePreference ?? '');
-  const [bookingEnabled, setBookingEnabled] = useState(config?.bookingEnabled ?? false);
-  const [faqs, setFaqs] = useState<Faq[]>(config?.faqs ?? []);
-  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(() =>
-    config?.businessProfile ? { ...config.businessProfile } : emptyBusinessProfile(),
-  );
+  const initialValues = normaliseFormValues(initial);
+  const config = initialValues.config;
+  const [name, setName] = useState(initialValues.name);
+  const [businessName, setBusinessName] = useState(config.businessName);
+  const [systemPrompt, setSystemPrompt] = useState(config.systemPrompt);
+  const [timezone, setTimezone] = useState(config.timezone);
+  const [openingInfo, setOpeningInfo] = useState(config.openingInfo);
+  const [contactInfo, setContactInfo] = useState(config.contactInfo);
+  const [voicePreference, setVoicePreference] = useState(config.voicePreference ?? '');
+  const [bookingEnabled, setBookingEnabled] = useState(config.bookingEnabled);
+  const [faqs, setFaqs] = useState<Faq[]>(config.faqs);
+  const [businessProfile, setBusinessProfile] = useState<BusinessProfile>(config.businessProfile!);
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savedSnapshot, setSavedSnapshot] = useState(() => formSnapshot(initialValues));
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+
+  const currentValues: AgentFormValues = {
+    name,
+    config: {
+      schemaVersion: 1,
+      businessName,
+      systemPrompt,
+      timezone,
+      language: 'en',
+      voicePreference: voicePreference.trim() ? voicePreference.trim() : null,
+      openingInfo,
+      contactInfo,
+      faqs,
+      bookingEnabled,
+      businessProfile,
+    },
+  };
+  const isDirty = formSnapshot(currentValues) !== savedSnapshot;
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const warnBeforeLeave = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeave);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeave);
+  }, [isDirty]);
 
   function applyTemplate(templateId: string) {
     setSelectedTemplate(templateId);
@@ -106,22 +135,15 @@ export function AgentForm({
 
     setBusy(true);
     try {
-      await onSubmit({
+      const values = {
+        ...currentValues,
         name: name.trim(),
-        config: {
-          schemaVersion: 1,
-          businessName: businessName.trim(),
-          systemPrompt,
-          timezone,
-          language: 'en',
-          voicePreference: voicePreference.trim() ? voicePreference.trim() : null,
-          openingInfo,
-          contactInfo,
-          faqs,
-          bookingEnabled,
-          businessProfile,
-        },
-      });
+        config: { ...currentValues.config, businessName: businessName.trim() },
+      };
+      await onSubmit(values);
+      setSavedSnapshot(formSnapshot(values));
+      setLastSavedAt(new Date());
+      setError(null);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Could not save the agent.');
     } finally {
@@ -131,6 +153,19 @@ export function AgentForm({
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs" aria-live="polite">
+        {isDirty ? (
+          <span className="font-medium text-amber-800">Unsaved changes</span>
+        ) : lastSavedAt ? (
+          <span className="text-emerald-700">
+            Saved {lastSavedAt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+          </span>
+        ) : (
+          <span className="text-neutral-500">No unsaved changes</span>
+        )}
+        {isDirty ? <span className="text-neutral-500">Save before leaving this page.</span> : null}
+      </div>
+
       {showTemplates ? (
         <section className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
           <label htmlFor="agent-template" className="block text-sm font-medium text-neutral-800">
@@ -474,11 +509,11 @@ export function AgentForm({
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="submit"
-          disabled={busy}
+          disabled={busy || (Boolean(initial) && !isDirty)}
           className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
         >
-          {busy ? 'Saving…' : submitLabel}
-          {!busy ? '  →' : ''}
+          {busy ? 'Saving…' : !isDirty && initial ? 'Saved' : submitLabel}
+          {!busy && (isDirty || !initial) ? '  →' : ''}
         </button>
         {onArchive ? (
           <button
@@ -539,4 +574,28 @@ function emptyBusinessProfile(): BusinessProfile {
     ),
     bookingPolicy: '',
   };
+}
+
+function normaliseFormValues(initial?: AgentFormValues): AgentFormValues {
+  const config = initial?.config;
+  return {
+    name: initial?.name ?? '',
+    config: {
+      schemaVersion: 1,
+      businessName: config?.businessName ?? '',
+      systemPrompt: config?.systemPrompt ?? '',
+      timezone: config?.timezone ?? 'Asia/Kolkata',
+      language: 'en',
+      voicePreference: config?.voicePreference ?? null,
+      openingInfo: config?.openingInfo ?? '',
+      contactInfo: config?.contactInfo ?? '',
+      faqs: config?.faqs ?? [],
+      bookingEnabled: config?.bookingEnabled ?? false,
+      businessProfile: config?.businessProfile ?? emptyBusinessProfile(),
+    },
+  };
+}
+
+function formSnapshot(values: AgentFormValues): string {
+  return JSON.stringify(values);
 }

@@ -48,6 +48,10 @@ export function PublishCard({ agentId }: { agentId: string }) {
 
   const slug = lastPublished?.slug ?? agent.data.publicSlug;
   const readiness = getPublishReadiness(agent.data.draftConfig);
+  const draftChanged =
+    agent.data.published &&
+    agent.data.publishedAt !== null &&
+    new Date(agent.data.updatedAt).getTime() > new Date(agent.data.publishedAt).getTime();
   const url =
     slug && typeof window !== 'undefined' ? `${window.location.origin}/talk/${slug}` : null;
 
@@ -58,7 +62,9 @@ export function PublishCard({ agentId }: { agentId: string }) {
           <h2 className="text-sm font-medium text-neutral-800">Publishing</h2>
           <p className="text-xs text-neutral-500">
             {agent.data.published
-              ? `Published · revision ${agent.data.publishedRevision}`
+              ? draftChanged
+                ? `Live revision ${agent.data.publishedRevision} · draft changes waiting`
+                : `Published · revision ${agent.data.publishedRevision}`
               : 'Draft only — no public link'}
           </p>
         </div>
