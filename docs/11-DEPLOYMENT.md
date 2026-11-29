@@ -35,7 +35,7 @@ Route `/api/v1/` to API without rewriting prefix; all else to web. Set `client_m
 On PR and push: checkout, setup pinned Node/pnpm, `pnpm install --frozen-lockfile`, Prisma generate, format check, lint, typecheck, unit test; isolated PostgreSQL service, migrate, integration/eval mock tests, Playwright E2E, production build. No paid APIs/secrets for CI. On approved release: build immutable web/API images tagged commit SHA; scan dependencies/images, optionally publish registry after user approves. Manual protected deploy workflow only after review, no auto SSH by default. Verify images and required env. Keep previous image tag and database backup. Run migration once, start new containers, readiness and smoke test, then enable public only after gates. Do not claim CI is configured until actual workflow passes.
 
 ## GitHub Actions deploy (`.github/workflows/deploy.yml`)
-Manual `workflow_dispatch` only, gated by a protected `production` environment (add required reviewers in repo settings). The workflow clones/pulls the repo on the VPS, builds images, optionally runs `prisma migrate deploy`, restarts compose, and waits for `/readyz`.
+The deploy workflow runs automatically after the `CI` workflow succeeds on `main`, using that CI run's exact commit SHA. It also supports manual `workflow_dispatch` for controlled redeploys and is gated by the `production` environment. The workflow clones/pulls the repo on the VPS, builds images, optionally runs `prisma migrate deploy`, restarts compose, and waits for `/readyz`.
 
 Required secrets (3):
 - `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key, no passphrase).
