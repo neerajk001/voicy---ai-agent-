@@ -460,6 +460,8 @@ Next: Fix the previously identified cost-accounting and deployment-hardening blo
 
 ## Rootless Docker deployment hardening (2026-12-04)
 
+Deployment verification checkpoint: trigger a controlled CI/CD run from the rootless deployment configuration.
+
 Changed:
 - Pinned all remote deployment Docker and Compose operations to `docker --context private`.
 - Added a rootless Docker preflight using `docker --context private info` and abort-on-fallback behavior.
