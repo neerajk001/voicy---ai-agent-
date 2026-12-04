@@ -35,20 +35,20 @@ Route `/api/v1/` to API without rewriting prefix; all else to web. Set `client_m
 On PR and push: checkout, setup pinned Node/pnpm, `pnpm install --frozen-lockfile`, Prisma generate, format check, lint, typecheck, unit test; isolated PostgreSQL service, migrate, integration/eval mock tests, Playwright E2E, production build. No paid APIs/secrets for CI. On approved release: build immutable web/API images tagged commit SHA; scan dependencies/images, optionally publish registry after user approves. Manual protected deploy workflow only after review, no auto SSH by default. Verify images and required env. Keep previous image tag and database backup. Run migration once, start new containers, readiness and smoke test, then enable public only after gates. Do not claim CI is configured until actual workflow passes.
 
 ## GitHub Actions deploy (`.github/workflows/deploy.yml`)
-The deploy workflow runs automatically after the `CI` workflow succeeds on `main`, using that CI run's exact commit SHA. It also supports manual `workflow_dispatch` for controlled redeploys and is gated by the `production` environment. The workflow clones/pulls the repo on the VPS, builds images, optionally runs `prisma migrate deploy`, restarts compose, and waits for `/readyz`.
+The deploy workflow runs automatically after the `CI` workflow succeeds on `main`, using that CI run's exact commit SHA. It also supports manual `workflow_dispatch` for controlled redeploys and is gated by the `production` environment. The workflow clones/pulls the repo on the VPS, verifies the rootless `private` Docker context, builds images, optionally runs `prisma migrate deploy`, restarts the fixed `voice-studio` Compose project, and waits for `/readyz` plus web/API smoke checks.
 
 Required secrets (3):
 - `DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY` (private key, no passphrase).
 
-Optional repository variables: `DEPLOY_PORT` (default 22), `DEPLOY_PATH` (default `~/voice-studio`), `APP_URL`.
+Optional repository variables: `DEPLOY_PORT` (default 22), `DEPLOY_PATH` (default `/root/voice-studio`).
 
 `DEPLOY_KNOWN_HOSTS` is intentionally **not** required: the job pins the host key on first contact with `StrictHostKeyChecking=accept-new`, then uses `StrictHostKeyChecking=yes` for the real deploy. This is trust-on-first-use — acceptable for a single controlled VPS, but a determined active MITM at deploy time could inject a key. (`ssh-keyscan` was tried first but returned no host keys against this host.) If the owner wants pinning, add a `DEPLOY_KNOWN_HOSTS` secret and write it to `~/.ssh/known_hosts` instead.
 
-The workflow auto-selects `compose.shared.yml` when a host Nginx is running (so the bundled Nginx never clashes with the host on :80/:443); otherwise it uses the plain `compose.yml`. A `COMPOSE_OVERRIDE` variable can force a specific override.
+The workflow always uses the host-Nginx topology: `compose.yml` plus `compose.shared.yml`, project name `voice-studio`, and web loopback port `3010`. It never accepts a frozen environment snapshot override. Every remote operation is invoked as `docker --context private ...`; before deployment the workflow checks `Docker info` for a rootless security option and aborts if the context is missing or not rootless. This prevents accidental operations against the default daemon that hosts other production applications.
 
-The web image now takes `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` and `NEXT_PUBLIC_APP_URL` as **build args** (compose reads them from `infra/env/api.env`), because Next inlines `NEXT_PUBLIC_*` at build time. The server must have `infra/env/api.env` (from the example) before the first deploy; it is gitignored.
+The web image takes `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `NEXT_PUBLIC_APP_URL`, and `NEXT_PUBLIC_PRIVACY_CONTACT` as **build args** (Compose reads them from `infra/env/api.env`), because Next inlines `NEXT_PUBLIC_*` at build time. The API receives the same server-side env file through `env_file`. The server must have `infra/env/api.env` (from the example, with reviewed production values) before the first deploy; it is gitignored. Do not use `/root/voice-studio-private-env.yml`; it is a migration artifact and can freeze stale public values.
 
-Rollback: re-run the workflow with the previous tag/SHA (no schema change assumed), or restore the prior image tag and DB backup per the runbook.
+Rollback: re-run the protected workflow with the previous known-good commit SHA. The workflow's `ref` input is the rollback mechanism; it rebuilds and restarts only the rootless `voice-studio` project. For schema changes, restore a compatible database backup only with owner approval and an expand/contract migration plan.
 
 ## Runbook
 1. Inspect VPS and existing services, choose DB (Neon default; self-host only with backup capacity), domain and TLS.

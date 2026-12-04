@@ -457,3 +457,15 @@ Checks:
 - `pnpm --filter @voice/api test` → 29 passed.
 
 Next: Fix the previously identified cost-accounting and deployment-hardening blockers before paid/public launch.
+
+## Rootless Docker deployment hardening (2026-12-04)
+
+Changed:
+- Pinned all remote deployment Docker and Compose operations to `docker --context private`.
+- Added a rootless Docker preflight using `docker --context private info` and abort-on-fallback behavior.
+- Removed the optional frozen Compose environment snapshot override; deployments now use the permanent `infra/env/api.env` plus `compose.yml`/`compose.shared.yml` path.
+- Preserved project name `voice-studio`, host-Nginx topology, loopback web port 3010, and `unless-stopped` restart policies.
+- Added post-deploy checks for running web/API services, restart policy, API readiness, host web response, container-to-container API connectivity, and recent logs.
+- Added `NEXT_PUBLIC_PRIVACY_CONTACT` to the web build-arg/runtime injection path so public configuration is not silently lost when the web container is recreated.
+
+Validation pending: GitHub Actions YAML/Compose validation and an owner-approved live VPS deploy. No production deployment was triggered.

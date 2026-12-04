@@ -3,7 +3,7 @@ name: Deploy
 # Deploys the exact commit after CI succeeds on main. Manual dispatch remains
 # available for controlled redeploys of a branch, tag, or SHA.
 # Required repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
-# Optional repository variables: DEPLOY_PORT (22), DEPLOY_PATH (~/voice-studio), APP_URL, COMPOSE_OVERRIDE
+# Optional repository variables: DEPLOY_PORT (22), DEPLOY_PATH (/root/voice-studio)
 # No DEPLOY_KNOWN_HOSTS secret: SSH pins the host key on first contact (accept-new).
 #
 # Recommended: Settings > Environments > "production" > add required reviewers.
@@ -63,18 +63,31 @@ jobs:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           TARGET_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.workflow_run.head_sha }}
           RUN_MIGRATIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.run_migrations || '' }}
-          COMPOSE_OVERRIDE: ${{ vars.COMPOSE_OVERRIDE }}
           REPO_URL: https://github.com/${{ github.repository }}.git
         run: |
           set -euo pipefail
           ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "DEPLOY_PATH='$DEPLOY_PATH' TARGET_REF='$TARGET_REF' RUN_MIGRATIONS='$RUN_MIGRATIONS' COMPOSE_OVERRIDE='$COMPOSE_OVERRIDE' REPO_URL='$REPO_URL' bash -s" <<'REMOTE'
+            "DEPLOY_PATH='$DEPLOY_PATH' TARGET_REF='$TARGET_REF' RUN_MIGRATIONS='$RUN_MIGRATIONS' REPO_URL='$REPO_URL' bash -s" <<'REMOTE'
           set -euo pipefail
 
-          DEPLOY_PATH="${DEPLOY_PATH:-$HOME/voice-studio}"
+          DEPLOY_PATH="${DEPLOY_PATH:-/root/voice-studio}"
           TARGET_REF="${TARGET_REF:-main}"
+
+          # Never inherit a host-wide Docker endpoint. Every operation below is
+          # explicitly pinned to the rootless context created for Voice Studio.
+          unset DOCKER_HOST DOCKER_CONTEXT
+          DOCKER="docker --context private"
+          SECURITY_OPTIONS="$($DOCKER info --format '{{json .SecurityOptions}}')"
+          case "$SECURITY_OPTIONS" in
+            *rootless*) ;;
+            *)
+              echo "Refusing deployment: Docker context 'private' is not rootless ($SECURITY_OPTIONS)"
+              exit 1
+              ;;
+          esac
+          echo "Using rootless Docker context private: $SECURITY_OPTIONS"
 
           mkdir -p "$DEPLOY_PATH"
           cd "$DEPLOY_PATH"
@@ -98,13 +111,12 @@ jobs:
             exit 1
           fi
 
-          COMPOSE="docker compose --env-file infra/env/api.env -f compose.yml"
-          if [ -n "${COMPOSE_OVERRIDE:-}" ]; then
-            COMPOSE="$COMPOSE -f $COMPOSE_OVERRIDE"
-          elif [ -f compose.shared.yml ] && systemctl is-active --quiet nginx; then
-            echo "Host Nginx detected; using compose.shared.yml (loopback web, no bundled nginx)"
-            COMPOSE="$COMPOSE -f compose.shared.yml"
+          if [ ! -f compose.shared.yml ]; then
+            echo "Missing compose.shared.yml; refusing to deploy without the host-Nginx topology"
+            exit 1
           fi
+          echo "Using host Nginx topology with loopback web port 3010"
+          COMPOSE="$DOCKER compose --project-name voice-studio --env-file infra/env/api.env -f compose.yml -f compose.shared.yml"
 
           $COMPOSE build web api
 
@@ -121,6 +133,15 @@ jobs:
           $COMPOSE up -d --remove-orphans --force-recreate
           $COMPOSE ps
 
+          running_services="$($COMPOSE ps --status running --services)"
+          grep -qx 'web' <<<"$running_services" || { echo "web is not running"; exit 1; }
+          grep -qx 'api' <<<"$running_services" || { echo "api is not running"; exit 1; }
+
+          restart_policy="$($DOCKER inspect -f '{{.HostConfig.RestartPolicy.Name}}' voice-studio-web-1)"
+          [ "$restart_policy" = "unless-stopped" ] || { echo "web restart policy is $restart_policy"; exit 1; }
+          restart_policy="$($DOCKER inspect -f '{{.HostConfig.RestartPolicy.Name}}' voice-studio-api-1)"
+          [ "$restart_policy" = "unless-stopped" ] || { echo "api restart policy is $restart_policy"; exit 1; }
+
           ok=0
           for i in $(seq 1 30); do
             if $COMPOSE exec -T api node -e "fetch('http://127.0.0.1:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" < /dev/null >/dev/null 2>&1; then
@@ -136,5 +157,11 @@ jobs:
             exit 1
           fi
 
-          echo "Deployed $TARGET_REF to $DEPLOY_PATH"
+          WEB_PORT="${WEB_PORT:-3010}"
+          curl --fail --silent --show-error --max-time 15 "http://127.0.0.1:${WEB_PORT}/" >/dev/null
+          $COMPOSE exec -T web node -e "fetch('http://api:4000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" < /dev/null
+          echo "Recent application logs:"
+          $COMPOSE logs --tail=80 web api
+
+          echo "Deployed $TARGET_REF to $DEPLOY_PATH using rootless context private"
           REMOTE
