@@ -276,7 +276,7 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
     const confirmed = await request(app)
       .post(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`)
       .set(asOwner('owner-sandbox'))
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerEmail: 'asha@example.com' });
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.data.status).toBe('CONFIRMED');
     expect(confirmed.body.data.sandbox).toBe(true);
@@ -284,7 +284,7 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
     const repeated = await request(app)
       .post(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`)
       .set(asOwner('owner-sandbox'))
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerEmail: 'asha@example.com' });
     expect(repeated.status).toBe(200);
     expect(repeated.body.data.appointmentId).toBe(confirmed.body.data.appointmentId);
     expect(await prisma.appointment.count()).toBe(0);
@@ -306,7 +306,7 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
     const confirmed = await request(app)
       .post(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`)
       .set(asOwner('owner-expired-offer'))
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerEmail: 'asha@example.com' });
     expect(confirmed.status).toBe(409);
     expect(confirmed.body.error.code).toBe('OFFER_EXPIRED');
     expect(await prisma.appointment.count()).toBe(0);
@@ -326,7 +326,7 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
     const confirmed = await request(app)
       .post(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`)
       .set(asOwner('owner-decline'))
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerEmail: 'ben@example.com' });
     expect(confirmed.status).toBe(409);
     expect(await prisma.appointment.count()).toBe(0);
   });
@@ -342,16 +342,73 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
     const first = await request(app)
       .post(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`)
       .set('authorization', `Bearer ${publicToken}`)
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerEmail: 'asha@example.com' });
     expect(first.status).toBe(200);
     expect(first.body.data.sandbox).toBe(false);
+    expect(first.body.data.manageToken).toEqual(expect.any(String));
     const second = await request(app)
       .post(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`)
       .set('authorization', `Bearer ${publicToken}`)
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerEmail: 'asha@example.com' });
     expect(second.status).toBe(200);
     expect(second.body.data.appointmentId).toBe(first.body.data.appointmentId);
     expect(await prisma.appointment.count()).toBe(1);
+
+    const alternateStartsAt = new Date(new Date(startsAt).getTime() + 60 * 60_000);
+    const alternateSlot = await prisma.slot.create({
+      data: {
+        agentId,
+        startsAt: alternateStartsAt,
+        endsAt: new Date(alternateStartsAt.getTime() + 30 * 60_000),
+      },
+    });
+    const available = await request(app)
+      .post(`/api/v1/public/appointments/${first.body.data.appointmentId}/slots`)
+      .send({ token: first.body.data.manageToken });
+    expect(available.status).toBe(200);
+    expect(available.body.data.map((slot: { id: string }) => slot.id)).toContain(alternateSlot.id);
+
+    const rescheduled = await request(app)
+      .post(`/api/v1/public/appointments/${first.body.data.appointmentId}/reschedule`)
+      .send({ token: first.body.data.manageToken, slotId: alternateSlot.id });
+    expect(rescheduled.status).toBe(200);
+    expect(rescheduled.body.data.slotId).toBe(alternateSlot.id);
+    expect(rescheduled.body.data.status).toBe('CONFIRMED');
+    expect(rescheduled.body.data.history.map((event: { type: string }) => event.type)).toEqual([
+      'CONFIRMED',
+      'RESCHEDULED',
+    ]);
+
+    const cancelled = await request(app)
+      .post(`/api/v1/public/appointments/${first.body.data.appointmentId}/cancel`)
+      .send({ token: first.body.data.manageToken });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.data.status).toBe('CANCELLED');
+    expect(cancelled.body.data.history.map((event: { type: string }) => event.type)).toEqual([
+      'CONFIRMED',
+      'RESCHEDULED',
+      'CANCELLED',
+    ]);
+
+    const repeatedCancel = await request(app)
+      .post(`/api/v1/public/appointments/${first.body.data.appointmentId}/cancel`)
+      .send({ token: first.body.data.manageToken });
+    expect(repeatedCancel.status).toBe(200);
+    expect(repeatedCancel.body.data.status).toBe('CANCELLED');
+  });
+
+  it('rejects a forged public cancellation token', async () => {
+    const response = await request(app)
+      .post(`/api/v1/public/appointments/${randomUUID()}/cancel`)
+      .send({ token: 'forged-token-that-is-long-enough-to-parse' });
+    expect(response.status).toBe(404);
+  });
+
+  it('rejects a forged public reschedule token', async () => {
+    const response = await request(app)
+      .post(`/api/v1/public/appointments/${randomUUID()}/reschedule`)
+      .send({ token: 'forged-token-that-is-long-enough-to-parse', slotId: randomUUID() });
+    expect(response.status).toBe(404);
   });
 
   it('E10 allows only one of two racing public confirmations', async () => {
@@ -367,11 +424,11 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
     const confirmA = request(app)
       .post(`/api/v1/sessions/${publicA.sessionId}/offers/${offerA}/confirm`)
       .set('authorization', `Bearer ${publicA.token}`)
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerPhone: '+1 555 555 0100' });
     const confirmB = request(app)
       .post(`/api/v1/sessions/${publicB.sessionId}/offers/${offerB}/confirm`)
       .set('authorization', `Bearer ${publicB.token}`)
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerEmail: 'ben@example.com' });
     const statuses = (await Promise.all([confirmA, confirmB])).map((response) => response.status);
     expect(statuses.sort()).toEqual([200, 409]);
     expect(await prisma.appointment.count()).toBe(1);
@@ -460,7 +517,7 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
     const confirmed = await request(app)
       .post(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`)
       .set('authorization', `Bearer ${publicToken}`)
-      .send({ confirmed: true });
+      .send({ confirmed: true, customerPhone: '+1 555 555 0100' });
     expect(confirmed.status).toBe(200);
     const appointmentId = confirmed.body.data.appointmentId as string;
 

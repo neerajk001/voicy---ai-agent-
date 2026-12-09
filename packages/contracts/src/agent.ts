@@ -80,6 +80,7 @@ export const updateAgentRequestSchema = z
   .object({
     name: agentNameSchema.optional(),
     config: agentConfigSchema.optional(),
+    expectedUpdatedAt: z.string().datetime({ offset: true }).optional(),
   })
   .strict()
   .refine((value) => value.name !== undefined || value.config !== undefined, {

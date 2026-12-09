@@ -29,6 +29,15 @@ describe('timezone helpers', () => {
     );
   });
 
+  it('rejects nonexistent spring-forward times and chooses the first fall-back occurrence', () => {
+    expect(() => localDateTimeToUtc('2026-03-08T02:30', 'America/New_York')).toThrow(
+      'Local date time does not exist',
+    );
+    expect(localDateTimeToUtc('2026-11-01T01:30', 'America/New_York').toISOString()).toBe(
+      '2026-11-01T05:30:00.000Z',
+    );
+  });
+
   it('rejects invalid calendar dates', () => {
     expect(() => localDateStartUtc('2026-02-30', 'UTC')).toThrow();
     expect(() => localDateStartUtc('not-a-date', 'UTC')).toThrow();

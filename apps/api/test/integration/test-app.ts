@@ -9,6 +9,7 @@ import pino from 'pino';
 
 import { PrismaAgentsRepository } from '../../src/adapters/repositories/prisma-agents.js';
 import { PrismaAnalyticsRepository } from '../../src/adapters/repositories/analytics.js';
+import { PrismaAvailabilityExceptionsRepository } from '../../src/adapters/repositories/availability-exceptions.js';
 import { PrismaBookingsRepository } from '../../src/adapters/repositories/prisma-bookings.js';
 import { PrismaSessionsRepository } from '../../src/adapters/repositories/prisma-sessions.js';
 import { PrismaUsageRepository } from '../../src/adapters/repositories/usage.js';
@@ -17,6 +18,7 @@ import { createApp } from '../../src/app.js';
 import { createOwnerAuth } from '../../src/middleware/auth.js';
 import { AgentsService } from '../../src/modules/agents/agents-service.js';
 import { AnalyticsService } from '../../src/modules/analytics/analytics-service.js';
+import { AvailabilityService } from '../../src/modules/availability/availability-service.js';
 import { BookingsService } from '../../src/modules/bookings/bookings-service.js';
 import { PublicService } from '../../src/modules/public/public-service.js';
 import { createPublicRouter } from '../../src/modules/public/public-router.js';
@@ -48,12 +50,17 @@ export interface IntegrationAppOptions {
   ipStartsPer10Min?: number;
   ipTurnsPerDay?: number;
   agentTurnsPerDay?: number;
+  ownerTurnsPerDay?: number;
+  bookingConfirmsPerDay?: number;
+  appointmentActionsPer10Min?: number;
   globalTurnsPerDay?: number;
   nodeEnv?: 'development' | 'test' | 'production';
   aiMode?: 'mock' | 'live';
   appOrigin?: string;
   dailyBudgetUsdMicros?: number;
   monthlyBudgetUsdMicros?: number;
+  ownerDailyBudgetUsdMicros?: number;
+  ownerMonthlyBudgetUsdMicros?: number;
   llmInputUsdMicrosPerMillion?: number;
   llmOutputUsdMicrosPerMillion?: number;
   sttUsdMicrosPerMinute?: number;
@@ -64,6 +71,9 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
   const agentsRepository = new PrismaAgentsRepository(options.prisma);
   const sessionsRepository = new PrismaSessionsRepository(options.prisma);
   const bookingsRepository = new PrismaBookingsRepository(options.prisma);
+  const availabilityExceptionsRepository = new PrismaAvailabilityExceptionsRepository(
+    options.prisma,
+  );
   const usageRepository = new PrismaUsageRepository(options.prisma);
   const analyticsRepository = new PrismaAnalyticsRepository(options.prisma);
   const auth = createOwnerAuth({
@@ -76,6 +86,7 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
     sessions: sessionsRepository,
     maxAgentsPerOwner: options.maxAgentsPerOwner ?? 5,
     sessionTtlSeconds: options.sessionTtlSeconds ?? 300,
+    maxTurnsPerSession: options.maxTurnsPerSession ?? 20,
   });
   const sessions = new SessionsService({
     sessions: sessionsRepository,
@@ -92,7 +103,12 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
     offerTtlSeconds: options.offerTtlSeconds ?? 120,
     maxConcurrentTurns: options.maxConcurrentTurns ?? 4,
   });
-  const bookings = new BookingsService({ bookings: bookingsRepository, agents: agentsRepository });
+  const availability = new AvailabilityService(agentsRepository, availabilityExceptionsRepository);
+  const bookings = new BookingsService({
+    bookings: bookingsRepository,
+    agents: agentsRepository,
+    availabilityExceptions: availabilityExceptionsRepository,
+  });
   const publish = new PublishService({
     agents: agentsRepository,
     sessions: sessionsRepository,
@@ -112,13 +128,19 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
     publicEnabled,
     hmacSecret: options.hmacSecret ?? 'test-hmac-secret-0123456789abcdef',
     sessionTtlSeconds: options.sessionTtlSeconds ?? 300,
+    maxTurnsPerSession: options.maxTurnsPerSession ?? 20,
     ipStartsPer10Min: options.ipStartsPer10Min ?? 5,
     ipTurnsPerDay: options.ipTurnsPerDay ?? 20,
     agentTurnsPerDay: options.agentTurnsPerDay ?? 100,
+    ownerTurnsPerDay: options.ownerTurnsPerDay ?? 500,
+    bookingConfirmsPerDay: options.bookingConfirmsPerDay ?? 20,
+    appointmentActionsPer10Min: options.appointmentActionsPer10Min ?? 20,
     globalTurnsPerDay: options.globalTurnsPerDay ?? 300,
     aiMode: options.aiMode ?? 'mock',
     dailyBudgetUsdMicros: options.dailyBudgetUsdMicros ?? 0,
     monthlyBudgetUsdMicros: options.monthlyBudgetUsdMicros ?? 0,
+    ownerDailyBudgetUsdMicros: options.ownerDailyBudgetUsdMicros ?? 0,
+    ownerMonthlyBudgetUsdMicros: options.ownerMonthlyBudgetUsdMicros ?? 0,
     maxModelInputTokens: options.maxModelInputTokens ?? 8_000,
     maxModelOutputTokens: options.maxModelOutputTokens ?? 256,
     maxAudioSeconds: options.maxAudioSeconds ?? 30,
@@ -132,11 +154,14 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
     logger: silentLogger,
     apiRouter: createOwnerRouter({
       auth,
+      users: new PrismaUserRepository(options.prisma),
       agents,
       sessions,
       bookings,
+      availability,
       publish,
       analytics,
+      usage: usageRepository,
       maxAudioBytes: options.maxAudioBytes ?? 5_242_880,
       maxAudioSeconds: options.maxAudioSeconds ?? 30,
     }),

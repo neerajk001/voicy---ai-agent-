@@ -406,7 +406,7 @@ describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () 
     expect(spend).toBeNull();
   });
 
-  it('reserves worst-case micros on a successful live turn', async () => {
+  it('reconciles worst-case micros on a successful live turn', async () => {
     const local = countingLlm();
     const budgetApp = buildIntegrationApp({
       prisma,
@@ -439,7 +439,8 @@ describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () 
 
     expect(turn.status).toBe(200);
     const spend = await prisma.usageBucket.findFirst({ where: { scopeKey: 'spend-daily' } });
-    expect(spend?.reservedMicros).toBe(1_256n);
+    expect(spend?.reservedMicros).toBe(0n);
+    expect(spend?.actualMicros).toBe(1_256n);
   });
 
   it('rejects turns beyond the process concurrency limit', async () => {

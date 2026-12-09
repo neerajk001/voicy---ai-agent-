@@ -44,6 +44,7 @@ export interface PrivateSessionCreated {
   sessionId: string;
   expiresAt: string;
   status: 'ACTIVE';
+  maxTurns: number;
 }
 
 export interface TurnMetrics {
@@ -53,6 +54,11 @@ export interface TurnMetrics {
   backendMs: number;
 }
 
+export interface TurnUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
 export interface TurnSubmissionResult {
   turnId: string;
   clientTurnId: string;
@@ -60,7 +66,10 @@ export interface TurnSubmissionResult {
   reply: string;
   offer: OfferDto | null;
   metrics: TurnMetrics;
+  usage?: TurnUsage;
+  cached?: boolean;
   sessionStatus: SessionStatus;
+  remainingTurns: number;
 }
 
 export interface SessionSummary {

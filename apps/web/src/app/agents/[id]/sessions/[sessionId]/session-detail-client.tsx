@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useState } from 'react';
 
 import { useRequireSignIn } from '@/hooks/use-require-sign-in';
 import { deleteSession, getSession } from '@/lib/owner-api';
@@ -17,6 +18,7 @@ export function SessionDetailClient({
   const getToken = useRequireSignIn();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const [deletePrompt, setDeletePrompt] = useState(false);
   const session = useQuery({
     queryKey: ['session', sessionId],
     queryFn: async () => getSession(await getToken(), sessionId),
@@ -108,16 +110,39 @@ export function SessionDetailClient({
             <button
               type="button"
               disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm('Delete this session and its transcript?')) {
-                  remove.mutate();
-                }
-              }}
+              onClick={() => setDeletePrompt(true)}
               className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:cursor-not-allowed"
             >
               {remove.isPending ? 'Deleting…' : 'Delete session'}
             </button>
           </div>
+          {deletePrompt ? (
+            <div
+              role="alertdialog"
+              aria-label="Confirm session deletion"
+              className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+            >
+              <p>Delete this session and its transcript? This cannot be undone.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate()}
+                  className="rounded-md bg-red-700 px-3 py-2 font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-red-300"
+                >
+                  {remove.isPending ? 'Deleting…' : 'Yes, delete'}
+                </button>
+                <button
+                  type="button"
+                  disabled={remove.isPending}
+                  onClick={() => setDeletePrompt(false)}
+                  className="rounded-md border border-red-300 px-3 py-2 font-medium text-red-800 hover:bg-red-100 disabled:cursor-not-allowed"
+                >
+                  Keep session
+                </button>
+              </div>
+            </div>
+          ) : null}
           {remove.isError ? (
             <p role="alert" className="text-sm text-red-700">
               {remove.error instanceof Error ? remove.error.message : 'Could not delete session.'}

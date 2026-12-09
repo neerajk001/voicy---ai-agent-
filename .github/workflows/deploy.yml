@@ -2,9 +2,9 @@ name: Deploy
 
 # Deploys the exact commit after CI succeeds on main. Manual dispatch remains
 # available for controlled redeploys of a branch, tag, or SHA.
-# Required repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
+# Required repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
 # Optional repository variables: DEPLOY_PORT (22), DEPLOY_PATH (/root/voice-studio)
-# No DEPLOY_KNOWN_HOSTS secret: SSH pins the host key on first contact (accept-new).
+# DEPLOY_KNOWN_HOSTS must contain the reviewed ssh-keyscan output for the deployment host.
 #
 # Recommended: Settings > Environments > "production" > add required reviewers.
 
@@ -40,6 +40,7 @@ jobs:
       - name: Configure SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
@@ -48,10 +49,14 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
-          : > ~/.ssh/known_hosts
+          if [ -z "$KNOWN_HOSTS" ]; then
+            echo "DEPLOY_KNOWN_HOSTS is required; refusing trust-on-first-use deployment"
+            exit 1
+          fi
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
 
-          # Trust-on-first-use: pin this host's key for the rest of the job.
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
             -p "$DEPLOY_PORT" "$DEPLOY_USER@$DEPLOY_HOST" true
 

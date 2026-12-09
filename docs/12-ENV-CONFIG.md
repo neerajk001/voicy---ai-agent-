@@ -8,7 +8,7 @@ Implement Zod environment validation, safe startup failure, typed config. Commit
 | NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY | empty | Public key; required for real auth |
 | CLERK_SECRET_KEY | empty | Next server only if Clerk setup requires; never NEXT_PUBLIC |
 | NEXT_PUBLIC_APP_URL | http://localhost:3000 | Public origin; HTTPS prod |
-| NEXT_PUBLIC_PRIVACY_CONTACT | the Voicy operator | Public deletion/privacy contact; replace with the operator’s reviewed address before launch |
+| NEXT_PUBLIC_PRIVACY_CONTACT | the Voicy operator | Public deletion/privacy contact; set the same value in the API environment. Public production requires a valid email address or HTTPS contact URL |
 | API_INTERNAL_URL | http://localhost:4000 | Server/dev proxy only; prod internal API service |
 
 ## API
@@ -25,6 +25,7 @@ Implement Zod environment validation, safe startup failure, typed config. Commit
 | AI_MODE | mock | `live` only with allow flag and config |
 | ALLOW_LIVE_AI | false | explicit opt-in |
 | PUBLIC_ENABLED | false | global kill switch; prod true requires live mode and launch checklist |
+| NEXT_PUBLIC_PRIVACY_CONTACT | same as Web | Required as a valid email address or HTTPS URL when public production is enabled |
 | OPENAI_API_KEY | empty | live LLM only |
 | OPENAI_MODEL | empty | verified cost-efficient Responses function-capable model |
 | GROQ_API_KEY | empty | required when live STT=groq |
@@ -32,8 +33,10 @@ Implement Zod environment validation, safe startup failure, typed config. Commit
 | GROQ_STT_MODEL | whisper-large-v3-turbo | verify catalog |
 | RATE_LIMIT_HMAC_SECRET | empty | >=32 random bytes, required in prod; test fixed fixture |
 | TRUST_PROXY | empty | Reverse-proxy hops (e.g. `1` behind Nginx) or CIDR list; `true` is rejected because it makes `X-Forwarded-For` spoofable |
-| RETENTION_SCHEDULER_ENABLED | false | In-process periodic retention runs; operator `pnpm retention` remains available |
+| RETENTION_SCHEDULER_ENABLED | true in production | In-process periodic retention runs; operator `pnpm retention` remains available. Production startup rejects this setting when disabled. |
 | RETENTION_INTERVAL_MINUTES | 1440 | Interval for the scheduler when enabled |
+| EMAIL_DELIVERY_MODE | disabled | `disabled` or `mock` for local work; production public access requires the owner-approved live SMTP integration, which is intentionally not enabled in this repository-only remediation pass |
+| NOTIFICATION_INTERVAL_SECONDS | 30 | Poll interval for the database-backed appointment notification outbox |
 | LOG_LEVEL | info | safe log metadata only |
 
 ## Limits (initial defaults)
@@ -54,6 +57,9 @@ Implement Zod environment validation, safe startup failure, typed config. Commit
 | TURN_LEASE_MS | 45000 |
 | OFFER_TTL_SECONDS | 120 |
 | MAX_CONCURRENT_TURNS | 4 |
+| PUBLIC_OWNER_TURNS_PER_DAY | 500 | Per-owner public turn limit across all published agents |
+| PUBLIC_BOOKING_CONFIRMS_PER_DAY | 20 | Per-public-session daily cap for booking confirmation attempts |
+| PUBLIC_APPOINTMENT_ACTIONS_PER_10MIN | 20 | Per-IP cap for public cancellation, slot lookup and rescheduling requests |
 | PUBLIC_IP_STARTS_PER_10MIN | 5 |
 | PUBLIC_IP_TURNS_PER_DAY | 20 |
 | PUBLIC_AGENT_TURNS_PER_DAY | 100 |

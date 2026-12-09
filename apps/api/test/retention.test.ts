@@ -4,6 +4,13 @@ import {
   RetentionService,
   type RetentionStore,
 } from '../src/modules/retention/retention-service.js';
+import { RetentionScheduler } from '../src/modules/retention/scheduler.js';
+
+const logger = {
+  info: () => undefined,
+  warn: () => undefined,
+  error: () => undefined,
+} as never;
 
 function fakeStore(counts: { expired: number; sessions: number; appointments: number }) {
   const calls: string[] = [];
@@ -47,6 +54,7 @@ describe('RetentionService', () => {
 
     expect(summary).toEqual({
       dryRun: true,
+      skipped: false,
       expiredSessions: 2,
       deletedSessionsDue: 3,
       deletedAppointmentsDue: 4,
@@ -71,6 +79,7 @@ describe('RetentionService', () => {
     const summary = await service.run({ dryRun: false });
 
     expect(summary.dryRun).toBe(false);
+    expect(summary.skipped).toBe(false);
     expect(calls).toEqual([
       'countExpiredActiveSessions',
       'countStaleSessions',
@@ -79,5 +88,53 @@ describe('RetentionService', () => {
       'deleteStaleSessions',
       'deleteStaleAppointments',
     ]);
+  });
+});
+
+describe('RetentionScheduler', () => {
+  it('waits for an active retention run before stopping', async () => {
+    let releaseRun: () => void = () => {};
+    let markStarted: () => void = () => {};
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      releaseRun = resolve;
+    });
+    const store: RetentionStore = {
+      async countExpiredActiveSessions() {
+        markStarted();
+        await pending;
+        return 0;
+      },
+      async countStaleSessions() {
+        return 0;
+      },
+      async countStaleAppointments() {
+        return 0;
+      },
+      async expireActiveSessions() {},
+      async deleteStaleSessions() {},
+      async deleteStaleAppointments() {},
+    };
+    const service = new RetentionService({
+      store,
+      transcriptRetentionDays: 30,
+      bookingRetentionDays: 90,
+    });
+    const scheduler = new RetentionScheduler({ service, intervalMs: 60_000, logger });
+
+    const run = scheduler.runOnce();
+    await started;
+    let drained = false;
+    const stopping = scheduler.stop().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+
+    releaseRun();
+    await Promise.all([run, stopping]);
+    expect(drained).toBe(true);
   });
 });

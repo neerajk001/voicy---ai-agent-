@@ -8,8 +8,8 @@ import { createApp } from '../src/app.js';
 
 const silentLogger = pino({ level: 'silent' });
 
-function buildApp(readiness: () => Promise<boolean>) {
-  return createApp({ readiness, logger: silentLogger });
+function buildApp(readiness: () => Promise<boolean>, options: { appOrigin?: string } = {}) {
+  return createApp({ readiness, logger: silentLogger, ...options });
 }
 
 describe('GET /healthz', () => {
@@ -27,6 +27,34 @@ describe('GET /healthz', () => {
       .set('x-request-id', 'req-test-1');
 
     expect(response.headers['x-request-id']).toBe('req-test-1');
+  });
+});
+
+describe('request security', () => {
+  it('rejects state-changing requests from a different origin', async () => {
+    const app = buildApp(async () => true, { appOrigin: 'https://voice.example.com' });
+    const response = await request(app)
+      .post('/missing')
+      .set('origin', 'https://attacker.example')
+      .send({});
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('CSRF_ORIGIN');
+  });
+
+  it('replaces malformed request IDs and sets security headers', async () => {
+    const app = buildApp(async () => true, { appOrigin: 'https://voice.example.com' });
+    const response = await request(app).get('/healthz').set('x-request-id', 'invalid request id');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['x-request-id']).toMatch(/^[0-9a-f-]{36}$/);
+    expect(response.headers['x-content-type-options']).toBe('nosniff');
+    expect(response.headers['x-frame-options']).toBe('DENY');
+    expect(response.headers['content-security-policy']).toBe(
+      "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    );
+    expect(response.headers['cross-origin-opener-policy']).toBe('same-origin');
+    expect(response.headers['cross-origin-resource-policy']).toBe('same-origin');
   });
 });
 

@@ -26,4 +26,6 @@ packages/db/prisma/*.db-journal
 tests/evals/tmp/
 tests/evals/report.json
 tests/evals/report.md
+tests/baseline/report.json
+tests/baseline/report.md
 infra/env/api.env

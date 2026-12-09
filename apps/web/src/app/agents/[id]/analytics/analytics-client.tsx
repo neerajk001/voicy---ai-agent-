@@ -3,9 +3,10 @@
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
+import type { AnalyticsMetrics } from '@voice/contracts';
 
 import { useRequireSignIn } from '@/hooks/use-require-sign-in';
-import { getAnalytics } from '@/lib/owner-api';
+import { exportAnalyticsCsv, getAnalytics } from '@/lib/owner-api';
 
 function isoDay(offsetDays = 0): string {
   const date = new Date();
@@ -17,12 +18,32 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
   const getToken = useRequireSignIn();
   const [from, setFrom] = useState(isoDay(-6));
   const [to, setTo] = useState(isoDay(0));
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const analytics = useQuery({
     queryKey: ['analytics', agentId, from, to],
     queryFn: async () => getAnalytics(await getToken(), agentId, from, to),
   });
 
   const metrics = analytics.data;
+
+  async function handleExport() {
+    setExporting(true);
+    setExportError(null);
+    try {
+      const blob = await exportAnalyticsCsv(await getToken(), agentId, from, to);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `voicy-analytics-${from}-${to}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : 'Could not export analytics.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <main className="mx-auto w-full max-w-4xl space-y-6 px-6 py-10">
@@ -33,20 +54,30 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
             Aggregates over sessions, turns and real bookings. Empty ranges show —.
           </p>
         </div>
-        <nav className="flex flex-wrap gap-3 text-sm">
-          <Link href={`/agents/${agentId}`} className="text-neutral-600 hover:underline">
-            Configure
-          </Link>
-          <Link href={`/agents/${agentId}/sessions`} className="text-neutral-600 hover:underline">
-            Sessions
-          </Link>
-          <Link
-            href={`/agents/${agentId}/appointments`}
-            className="text-neutral-600 hover:underline"
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={exporting || analytics.isPending}
+            onClick={() => void handleExport()}
+            className="rounded-md border border-neutral-300 px-3 py-2 text-sm text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Appointments
-          </Link>
-        </nav>
+            {exporting ? 'Exporting…' : 'Download CSV'}
+          </button>
+          <nav className="flex flex-wrap gap-3 text-sm">
+            <Link href={`/agents/${agentId}`} className="text-neutral-600 hover:underline">
+              Configure
+            </Link>
+            <Link href={`/agents/${agentId}/sessions`} className="text-neutral-600 hover:underline">
+              Sessions
+            </Link>
+            <Link
+              href={`/agents/${agentId}/appointments`}
+              className="text-neutral-600 hover:underline"
+            >
+              Appointments
+            </Link>
+          </nav>
+        </div>
       </header>
 
       <div className="flex flex-wrap items-end gap-3 rounded-lg border border-neutral-200 bg-white p-4">
@@ -74,6 +105,11 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
       {analytics.isError ? (
         <p role="alert" className="text-sm text-red-700">
           {analytics.error instanceof Error ? analytics.error.message : 'Could not load analytics.'}
+        </p>
+      ) : null}
+      {exportError ? (
+        <p role="alert" className="text-sm text-red-700">
+          {exportError}
         </p>
       ) : null}
 
@@ -122,6 +158,18 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
               : `${Math.round(metrics.backendLatencyP95Ms)} ms`
           }
         />
+        <Metric
+          label="Input tokens"
+          value={metrics ? metrics.inputTokens.toLocaleString() : null}
+        />
+        <Metric
+          label="Output tokens"
+          value={metrics ? metrics.outputTokens.toLocaleString() : null}
+        />
+        <Metric
+          label="Estimated spend"
+          value={metrics ? formatMicros(metrics.estimatedCostMicros) : null}
+        />
       </section>
       <section className="rounded-lg border border-neutral-200 bg-white p-4">
         <h2 className="text-sm font-medium text-neutral-800">What these numbers mean</h2>
@@ -131,11 +179,51 @@ export function AnalyticsClient({ agentId }: { agentId: string }) {
           find questions that need better services or FAQs.
         </p>
       </section>
+      {metrics ? <DailyBreakdown points={metrics.daily} /> : null}
       <p className="text-xs text-neutral-500">
         Metrics are computed from stored rows for the selected UTC range; sandbox receipts are not
         counted as bookings.
       </p>
     </main>
+  );
+}
+
+function formatMicros(value: string): string {
+  const micros = Number(value);
+  return Number.isFinite(micros) ? `$${(micros / 1_000_000).toFixed(2)}` : '—';
+}
+
+function DailyBreakdown({ points }: { points: AnalyticsMetrics['daily'] }) {
+  const peak = Math.max(1, ...points.map((point) => point.turnCount));
+  return (
+    <section className="rounded-lg border border-neutral-200 bg-white p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-sm font-medium text-neutral-800">Daily activity</h2>
+        <p className="text-xs text-neutral-500">UTC · turns, sessions and confirmed bookings</p>
+      </div>
+      <div className="mt-4 space-y-3">
+        {points.map((point) => (
+          <div key={point.date} className="grid gap-2 sm:grid-cols-[6rem_1fr_auto] sm:items-center">
+            <time dateTime={point.date} className="text-xs text-neutral-600">
+              {point.date}
+            </time>
+            <div
+              className="h-2 overflow-hidden rounded-full bg-neutral-100"
+              aria-label={`${point.turnCount} turns on ${point.date}`}
+            >
+              <div
+                className="h-full rounded-full bg-violet-500"
+                style={{ width: `${(point.turnCount / peak) * 100}%` }}
+              />
+            </div>
+            <p className="text-right text-xs text-neutral-600">
+              {point.turnCount} turns · {point.sessionCount} sessions · {point.confirmedBookings}{' '}
+              bookings
+            </p>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

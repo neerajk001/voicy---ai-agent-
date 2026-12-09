@@ -11,6 +11,12 @@ function buildAuthApp(options: { mode: 'clerk' | 'test'; clerkConfigured: boolea
     async upsertByClerkId(clerkId) {
       return { id: `user-${clerkId}`, clerkId };
     },
+    async exportOwnerData() {
+      return null;
+    },
+    async deleteOwner() {
+      return true;
+    },
   };
   const app = express();
   app.use(createOwnerAuth({ ...options, users }));

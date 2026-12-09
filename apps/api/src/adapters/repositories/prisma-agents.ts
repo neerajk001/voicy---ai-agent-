@@ -135,7 +135,7 @@ export class PrismaAgentsRepository implements AgentsRepository {
     ownerId: string,
     agentId: string,
     data: UpdateAgentData,
-  ): Promise<AgentRecord | null> {
+  ): Promise<AgentRecord | 'conflict' | null> {
     const update: Prisma.AgentUpdateManyMutationInput = {};
     if (data.name !== undefined) {
       update.name = data.name;
@@ -145,10 +145,24 @@ export class PrismaAgentsRepository implements AgentsRepository {
     }
 
     const result = await this.prisma.agent.updateMany({
-      where: { id: agentId, ownerId, archivedAt: null },
+      where: {
+        id: agentId,
+        ownerId,
+        archivedAt: null,
+        ...(data.expectedUpdatedAt ? { updatedAt: data.expectedUpdatedAt } : {}),
+      },
       data: update,
     });
     if (result.count === 0) {
+      if (data.expectedUpdatedAt) {
+        const current = await this.prisma.agent.findFirst({
+          where: { id: agentId, ownerId, archivedAt: null },
+          select: { id: true },
+        });
+        if (current) {
+          return 'conflict';
+        }
+      }
       return null;
     }
     return this.prisma.agent.findUnique({ where: { id: agentId }, select: agentSelect });

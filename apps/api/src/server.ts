@@ -20,6 +20,13 @@ import type { RequestHandler } from 'express';
 
 import { PrismaAgentsRepository } from './adapters/repositories/prisma-agents.js';
 import { PrismaAnalyticsRepository } from './adapters/repositories/analytics.js';
+import { PrismaAvailabilityExceptionsRepository } from './adapters/repositories/availability-exceptions.js';
+import {
+  AppointmentNotificationScheduler,
+  DisabledEmailProvider,
+  MockEmailProvider,
+  PrismaAppointmentNotificationRepository,
+} from './adapters/repositories/appointment-notifications.js';
 import { PrismaBookingsRepository } from './adapters/repositories/prisma-bookings.js';
 import { PrismaSessionsRepository } from './adapters/repositories/prisma-sessions.js';
 import { PrismaUsageRepository } from './adapters/repositories/usage.js';
@@ -29,6 +36,7 @@ import { ConfigError, loadConfig, loadEnvFiles, type AppConfig } from './config.
 import { createLogger } from './logger.js';
 import { createOwnerAuth } from './middleware/auth.js';
 import { AgentsService } from './modules/agents/agents-service.js';
+import { AvailabilityService } from './modules/availability/availability-service.js';
 import { AnalyticsService } from './modules/analytics/analytics-service.js';
 import { BookingsService } from './modules/bookings/bookings-service.js';
 import { createOwnerRouter } from './modules/owner-router.js';
@@ -62,7 +70,17 @@ const users = prisma ? new PrismaUserRepository(prisma) : null;
 const agentsRepository = prisma ? new PrismaAgentsRepository(prisma) : null;
 const sessionsRepository = prisma ? new PrismaSessionsRepository(prisma) : null;
 const bookingsRepository = prisma ? new PrismaBookingsRepository(prisma) : null;
-const usageRepository = prisma ? new PrismaUsageRepository(prisma) : null;
+const availabilityExceptionsRepository = prisma
+  ? new PrismaAvailabilityExceptionsRepository(prisma)
+  : null;
+const usageRepository = prisma
+  ? new PrismaUsageRepository(prisma, {
+      privateOwnerTurnsPerDay: config.privateOwnerTurnsPerDay,
+      publicOwnerTurnsPerDay: config.publicOwnerTurnsPerDay,
+      publicOwnerDailyBudgetUsdMicros: config.publicOwnerDailyBudgetUsdMicros,
+      publicOwnerMonthlyBudgetUsdMicros: config.publicOwnerMonthlyBudgetUsdMicros,
+    })
+  : null;
 const analyticsRepository = prisma ? new PrismaAnalyticsRepository(prisma) : null;
 const authHandler = users
   ? createOwnerAuth({
@@ -83,11 +101,20 @@ const agentsService = agentsRepository
       sessions: sessionsRepository!,
       maxAgentsPerOwner: config.maxAgentsPerOwner,
       sessionTtlSeconds: config.sessionTtlSeconds,
+      maxTurnsPerSession: config.maxTurnsPerSession,
     })
   : null;
 const bookingsService =
   bookingsRepository && agentsRepository
-    ? new BookingsService({ bookings: bookingsRepository, agents: agentsRepository })
+    ? new BookingsService({
+        bookings: bookingsRepository,
+        agents: agentsRepository,
+        availabilityExceptions: availabilityExceptionsRepository ?? undefined,
+      })
+    : null;
+const availabilityService =
+  agentsRepository && availabilityExceptionsRepository
+    ? new AvailabilityService(agentsRepository, availabilityExceptionsRepository)
     : null;
 const sessionsService =
   sessionsRepository && agentsRepository && bookingsRepository
@@ -124,19 +151,25 @@ const analyticsService =
     : null;
 
 const apiRouter =
+  users &&
   authHandler &&
   agentsService &&
   sessionsService &&
   bookingsService &&
+  availabilityService &&
   publishService &&
-  analyticsService
+  analyticsService &&
+  usageRepository
     ? createOwnerRouter({
         auth: authHandler,
+        users,
         agents: agentsService,
         sessions: sessionsService,
         bookings: bookingsService,
+        availability: availabilityService,
         publish: publishService,
         analytics: analyticsService,
+        usage: usageRepository,
         maxAudioBytes: config.maxAudioBytes,
         maxAudioSeconds: config.maxAudioSeconds,
       })
@@ -153,13 +186,19 @@ const publicService =
         publicEnabled: config.publicEnabled,
         hmacSecret: rateLimitSecret,
         sessionTtlSeconds: config.sessionTtlSeconds,
+        maxTurnsPerSession: config.maxTurnsPerSession,
         ipStartsPer10Min: config.publicIpStartsPer10Min,
         ipTurnsPerDay: config.publicIpTurnsPerDay,
         agentTurnsPerDay: config.publicAgentTurnsPerDay,
+        ownerTurnsPerDay: config.publicOwnerTurnsPerDay,
+        bookingConfirmsPerDay: config.publicBookingConfirmsPerDay,
+        appointmentActionsPer10Min: config.publicAppointmentActionsPer10Min,
         globalTurnsPerDay: config.globalTurnsPerDay,
         aiMode: config.aiMode,
         dailyBudgetUsdMicros: config.dailyBudgetUsdMicros,
         monthlyBudgetUsdMicros: config.monthlyBudgetUsdMicros,
+        ownerDailyBudgetUsdMicros: config.publicOwnerDailyBudgetUsdMicros,
+        ownerMonthlyBudgetUsdMicros: config.publicOwnerMonthlyBudgetUsdMicros,
         maxModelInputTokens: config.maxModelInputTokens,
         maxModelOutputTokens: config.maxModelOutputTokens,
         maxAudioSeconds: config.maxAudioSeconds,
@@ -194,6 +233,7 @@ const app = createApp({
   publicRouter,
   clerkMiddleware: clerkAuth,
   trustProxy: config.trustProxy,
+  appOrigin: config.appOrigin,
 });
 
 const retentionScheduler =
@@ -209,6 +249,18 @@ const retentionScheduler =
       })
     : null;
 
+const notificationScheduler = prisma
+  ? new AppointmentNotificationScheduler({
+      repository: new PrismaAppointmentNotificationRepository(prisma),
+      provider:
+        config.emailDeliveryMode === 'mock'
+          ? new MockEmailProvider()
+          : createEmailProvider(config.emailDeliveryMode),
+      intervalMs: config.notificationIntervalSeconds * 1_000,
+      logger,
+    })
+  : null;
+
 const server = app.listen(config.port, () => {
   logger.info(
     {
@@ -221,13 +273,35 @@ const server = app.listen(config.port, () => {
     'voice-api listening',
   );
   retentionScheduler?.start();
+  notificationScheduler?.start();
 });
+
+let shuttingDown = false;
+const SHUTDOWN_DRAIN_MS = 20_000;
 
 async function shutdown(signal: string): Promise<void> {
   logger.info({ signal }, 'shutting down');
-  retentionScheduler?.stop();
+  if (shuttingDown) {
+    return;
+  }
+  shuttingDown = true;
+  const retentionDrain = retentionScheduler?.stop() ?? Promise.resolve();
+  const notificationDrain = notificationScheduler?.stop() ?? Promise.resolve();
+
+  const forceExit = setTimeout(() => {
+    logger.error({ drainMs: SHUTDOWN_DRAIN_MS }, 'shutdown drain timed out');
+    if (prisma) {
+      void prisma.$disconnect().finally(() => process.exit(1));
+    } else {
+      process.exit(1);
+    }
+  }, SHUTDOWN_DRAIN_MS);
+  forceExit.unref();
+
   server.close(() => {
     void (async () => {
+      await Promise.all([retentionDrain, notificationDrain]);
+      clearTimeout(forceExit);
       if (prisma) {
         await prisma.$disconnect();
       }
@@ -284,6 +358,15 @@ function createVoiceProviders(current: AppConfig): { stt: STTProvider; llm: LLMP
     stt: new GroqSpeechToTextProvider({ client: sttClient, model: current.groqSttModel }),
     llm,
   };
+}
+
+function createEmailProvider(mode: AppConfig['emailDeliveryMode']): DisabledEmailProvider {
+  if (mode === 'smtp') {
+    throw new Error(
+      'EMAIL_DELIVERY_MODE=smtp is reserved for the owner-approved provider integration; configure disabled or mock for local work',
+    );
+  }
+  return new DisabledEmailProvider();
 }
 
 function requireEnv(value: string | undefined, key: string): string {

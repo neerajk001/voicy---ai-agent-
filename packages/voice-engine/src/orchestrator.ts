@@ -1,5 +1,6 @@
 import { buildHistory } from './context.js';
 import { EngineError, isEngineError } from './errors.js';
+import { DEFAULT_MAX_LLM_CALLS_PER_TURN } from './types.js';
 import type {
   ModelRequest,
   ModelStep,
@@ -35,16 +36,29 @@ export async function runTurn(
   };
 
   const maxToolCalls = deps.maxToolCalls ?? 3;
-  const maxLlmCalls = deps.maxLlmCalls ?? 4;
+  const maxLlmCalls = deps.maxLlmCalls ?? DEFAULT_MAX_LLM_CALLS_PER_TURN;
 
   let llmMs = 0;
   let toolMs = 0;
   let llmCalls = 0;
   let toolCalls = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let hasUsage = false;
+
+  const recordUsage = (step: ModelStep) => {
+    if (!step.usage) {
+      return;
+    }
+    inputTokens += step.usage.inputTokens;
+    outputTokens += step.usage.outputTokens;
+    hasUsage = true;
+  };
 
   const callModel = async (operation: () => Promise<ModelStep>) => {
     const started = performance.now();
     try {
+      deps.onProviderCall?.('llm');
       return await operation();
     } catch (error) {
       throw toTurnError(error, timeoutSignal, externalSignal);
@@ -54,6 +68,7 @@ export async function runTurn(
   };
 
   let step = await callModel(() => deps.llm.start(modelRequest, signal));
+  recordUsage(step);
   llmCalls += 1;
 
   while (step.calls.length > 0) {
@@ -82,6 +97,7 @@ export async function runTurn(
 
     const currentStep = step;
     step = await callModel(() => deps.llm.continue(currentStep, results, signal));
+    recordUsage(step);
     llmCalls += 1;
   }
 
@@ -101,6 +117,7 @@ export async function runTurn(
       toolMs: Math.round(toolMs),
       backendMs: Math.round(performance.now() - startedAt),
     },
+    usage: hasUsage ? { inputTokens, outputTokens } : undefined,
   };
 }
 
@@ -125,6 +142,7 @@ async function transcribeInput(
   }
 
   try {
+    deps.onProviderCall?.('stt');
     const transcription = await deps.stt.transcribe(audio, signal);
     const text = transcription.text.trim();
     if (text.length === 0) {

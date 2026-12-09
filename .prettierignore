@@ -7,3 +7,5 @@ coverage
 pnpm-lock.yaml
 docs
 *.md
+apps/web/*-demo/**
+basera-desktop-staging/**

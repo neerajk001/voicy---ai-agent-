@@ -1,19 +1,24 @@
-import { agentConfigSchema } from '@voice/contracts';
+import { agentConfigSchema, type BookingContact } from '@voice/contracts';
 import { Prisma, type PrismaClient } from '@voice/db';
 
 import type {
   AppointmentPage,
+  AppointmentEventRecord,
   AppointmentRecord,
   BookingsRepository,
   ConfirmOfferResult,
   CreateOfferInput,
+  CreateSlotsInput,
   DeclineOfferResult,
   OfferRecord,
+  PublicRescheduleResult,
   SlotAvailabilityRecord,
   SlotRecord,
   ToolExecutionInput,
 } from './bookings.js';
 import { decodeAgentCursor, encodeAgentCursor } from './agents.js';
+
+type BookingTransaction = Prisma.TransactionClient;
 
 interface LockedOfferRow {
   id: string;
@@ -43,6 +48,17 @@ const offerSlotSelect = {
 
 const appointmentInclude = {
   slot: { select: { startsAt: true, endsAt: true } },
+  events: {
+    orderBy: { createdAt: 'asc' },
+    select: {
+      id: true,
+      type: true,
+      fromStatus: true,
+      toStatus: true,
+      slotId: true,
+      createdAt: true,
+    },
+  },
 } satisfies Prisma.AppointmentInclude;
 
 export class PrismaBookingsRepository implements BookingsRepository {
@@ -60,6 +76,39 @@ export class PrismaBookingsRepository implements BookingsRepository {
       }
       throw error;
     }
+  }
+
+  async createSlots(agentId: string, slots: CreateSlotsInput[]): Promise<number> {
+    if (slots.length === 0) {
+      return 0;
+    }
+    const result = await this.prisma.slot.createMany({
+      data: slots.map((slot) => ({ agentId, startsAt: slot.startsAt, endsAt: slot.endsAt })),
+      skipDuplicates: true,
+    });
+    return result.count;
+  }
+
+  async deleteSlots(
+    agentId: string,
+    from: Date,
+    to: Date,
+  ): Promise<{ deleted: number; total: number }> {
+    const range = {
+      agentId,
+      startsAt: { gte: from, lt: to },
+    } as const;
+    const where = {
+      ...range,
+      offers: { none: {} },
+      appointments: { none: {} },
+    } as const;
+    const total = await this.prisma.slot.count({ where: range });
+    if (total === 0) {
+      return { deleted: 0, total: 0 };
+    }
+    const result = await this.prisma.slot.deleteMany({ where });
+    return { deleted: result.count, total };
   }
 
   async deleteSlot(agentId: string, slotId: string): Promise<'deleted' | 'missing' | 'referenced'> {
@@ -210,6 +259,7 @@ export class PrismaBookingsRepository implements BookingsRepository {
     offerId: string,
     now: Date,
     sandboxReceiptId: string,
+    contact: BookingContact | null,
   ): Promise<ConfirmOfferResult> {
     try {
       return await this.prisma.$transaction(
@@ -247,6 +297,9 @@ export class PrismaBookingsRepository implements BookingsRepository {
                   startsAt: offer.startsAt,
                   endsAt: offer.endsAt,
                   customerName: offer.customerName,
+                  customerEmail: null,
+                  customerPhone: null,
+                  customerTimeZone: null,
                   sandbox: true,
                 },
               } as const;
@@ -263,6 +316,9 @@ export class PrismaBookingsRepository implements BookingsRepository {
                   startsAt: appointment.slot.startsAt,
                   endsAt: appointment.slot.endsAt,
                   customerName: appointment.customerName,
+                  customerEmail: appointment.customerEmail,
+                  customerPhone: appointment.customerPhone,
+                  customerTimeZone: appointment.customerTimeZone,
                   sandbox: false,
                 },
               } as const;
@@ -306,6 +362,9 @@ export class PrismaBookingsRepository implements BookingsRepository {
                 startsAt: offer.startsAt,
                 endsAt: offer.endsAt,
                 customerName: offer.customerName,
+                customerEmail: null,
+                customerPhone: null,
+                customerTimeZone: null,
                 sandbox: true,
               },
             } as const;
@@ -318,6 +377,9 @@ export class PrismaBookingsRepository implements BookingsRepository {
           if (existing) {
             return { kind: 'slot_unavailable' } as const;
           }
+          if (!contact?.customerEmail && !contact?.customerPhone) {
+            return { kind: 'contact_required' } as const;
+          }
 
           const appointment = await tx.appointment.create({
             data: {
@@ -325,9 +387,28 @@ export class PrismaBookingsRepository implements BookingsRepository {
               slotId: offer.slotId,
               offerId: offer.id,
               customerName: offer.customerName,
+              customerEmail: contact.customerEmail ?? null,
+              customerPhone: contact.customerPhone ?? null,
+              customerTimeZone: contact.customerTimeZone ?? null,
               status: 'CONFIRMED',
             },
             include: appointmentInclude,
+          });
+          await tx.appointmentEvent.create({
+            data: {
+              appointmentId: appointment.id,
+              type: 'CONFIRMED',
+              toStatus: 'CONFIRMED',
+              slotId: appointment.slotId,
+            },
+          });
+          await enqueueAppointmentNotifications(tx, {
+            appointmentId: appointment.id,
+            slotId: appointment.slotId,
+            customerEmail: appointment.customerEmail,
+            startsAt: appointment.slot.startsAt,
+            now,
+            lifecycle: 'CONFIRMED',
           });
           await tx.bookingOffer.update({ where: { id: offer.id }, data: { status: 'CONFIRMED' } });
 
@@ -338,6 +419,9 @@ export class PrismaBookingsRepository implements BookingsRepository {
               startsAt: appointment.slot.startsAt,
               endsAt: appointment.slot.endsAt,
               customerName: appointment.customerName,
+              customerEmail: appointment.customerEmail,
+              customerPhone: appointment.customerPhone,
+              customerTimeZone: appointment.customerTimeZone,
               sandbox: false,
             },
           } as const;
@@ -428,21 +512,183 @@ export class PrismaBookingsRepository implements BookingsRepository {
     appointmentId: string,
     now: Date,
   ): Promise<AppointmentRecord | null> {
-    const existing = await this.prisma.appointment.findFirst({
-      where: { id: appointmentId, agentId },
-      select: { id: true, status: true },
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.appointment.findFirst({
+        where: { id: appointmentId, agentId },
+        select: {
+          id: true,
+          slotId: true,
+          status: true,
+          customerEmail: true,
+          slot: { select: { startsAt: true } },
+        },
+      });
+      if (!existing) {
+        return null;
+      }
+      if (existing.status !== 'CANCELLED') {
+        const changed = await tx.appointment.updateMany({
+          where: { id: appointmentId, status: 'CONFIRMED' },
+          data: { status: 'CANCELLED', cancelledAt: now },
+        });
+        if (changed.count === 1) {
+          await tx.appointmentEvent.create({
+            data: {
+              appointmentId,
+              type: 'CANCELLED',
+              fromStatus: 'CONFIRMED',
+              toStatus: 'CANCELLED',
+              slotId: existing.slotId,
+            },
+          });
+          await enqueueAppointmentNotifications(tx, {
+            appointmentId,
+            slotId: existing.slotId,
+            customerEmail: existing.customerEmail,
+            startsAt: existing.slot.startsAt,
+            now,
+            lifecycle: 'CANCELLED',
+          });
+        }
+      }
+      const appointment = await tx.appointment.findUnique({
+        where: { id: appointmentId },
+        include: appointmentInclude,
+      });
+      return appointment ? toAppointment(appointment) : null;
     });
-    if (!existing) {
-      return null;
-    }
-    if (existing.status === 'CANCELLED') {
-      return this.findAppointment(agentId, appointmentId);
-    }
-    await this.prisma.appointment.update({
-      where: { id: appointmentId },
-      data: { status: 'CANCELLED', cancelledAt: now },
+  }
+
+  async findPublicAppointment(appointmentId: string): Promise<AppointmentRecord | null> {
+    return this.findAppointmentById(appointmentId);
+  }
+
+  async cancelPublicAppointment(
+    appointmentId: string,
+    now: Date,
+  ): Promise<AppointmentRecord | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.appointment.findUnique({
+        where: { id: appointmentId },
+        select: {
+          id: true,
+          slotId: true,
+          status: true,
+          customerEmail: true,
+          slot: { select: { startsAt: true } },
+        },
+      });
+      if (!existing) {
+        return null;
+      }
+      if (existing.status !== 'CANCELLED') {
+        const changed = await tx.appointment.updateMany({
+          where: { id: appointmentId, status: 'CONFIRMED' },
+          data: { status: 'CANCELLED', cancelledAt: now },
+        });
+        if (changed.count === 1) {
+          await tx.appointmentEvent.create({
+            data: {
+              appointmentId,
+              type: 'CANCELLED',
+              fromStatus: 'CONFIRMED',
+              toStatus: 'CANCELLED',
+              slotId: existing.slotId,
+            },
+          });
+          await enqueueAppointmentNotifications(tx, {
+            appointmentId,
+            slotId: existing.slotId,
+            customerEmail: existing.customerEmail,
+            startsAt: existing.slot.startsAt,
+            now,
+            lifecycle: 'CANCELLED',
+          });
+        }
+      }
+      const appointment = await tx.appointment.findUnique({
+        where: { id: appointmentId },
+        include: appointmentInclude,
+      });
+      return appointment ? toAppointment(appointment) : null;
     });
-    return this.findAppointment(agentId, appointmentId);
+  }
+
+  async reschedulePublicAppointment(
+    appointmentId: string,
+    slotId: string,
+    now: Date,
+  ): Promise<PublicRescheduleResult> {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const appointment = await tx.appointment.findUnique({
+            where: { id: appointmentId },
+            select: { id: true, agentId: true, status: true, customerEmail: true },
+          });
+          if (!appointment) {
+            return { kind: 'not_found' } as const;
+          }
+          if (appointment.status === 'CANCELLED') {
+            return { kind: 'cancelled' } as const;
+          }
+
+          const slot = await tx.slot.findFirst({
+            where: {
+              id: slotId,
+              agentId: appointment.agentId,
+              startsAt: { gt: now },
+              endsAt: { gt: now },
+            },
+            select: { id: true, startsAt: true },
+          });
+          if (!slot) {
+            return { kind: 'slot_unavailable' } as const;
+          }
+          const existing = await tx.appointment.findFirst({
+            where: { slotId, status: 'CONFIRMED', id: { not: appointmentId } },
+            select: { id: true },
+          });
+          if (existing) {
+            return { kind: 'slot_unavailable' } as const;
+          }
+          await tx.appointment.update({
+            where: { id: appointmentId },
+            data: { slotId },
+          });
+          await tx.appointmentEvent.create({
+            data: {
+              appointmentId,
+              type: 'RESCHEDULED',
+              fromStatus: 'CONFIRMED',
+              toStatus: 'CONFIRMED',
+              slotId,
+            },
+          });
+          await enqueueAppointmentNotifications(tx, {
+            appointmentId,
+            slotId,
+            customerEmail: appointment.customerEmail,
+            startsAt: slot.startsAt,
+            now,
+            lifecycle: 'RESCHEDULED',
+          });
+          const withHistory = await tx.appointment.findUnique({
+            where: { id: appointmentId },
+            include: appointmentInclude,
+          });
+          return withHistory
+            ? ({ kind: 'rescheduled', appointment: toAppointment(withHistory) } as const)
+            : ({ kind: 'not_found' } as const);
+        },
+        { maxWait: 15_000, timeout: 20_000 },
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        return { kind: 'slot_unavailable' };
+      }
+      throw error;
+    }
   }
 
   async deleteCancelledAppointment(
@@ -493,6 +739,14 @@ export class PrismaBookingsRepository implements BookingsRepository {
     });
     return appointment ? toAppointment(appointment) : null;
   }
+
+  private async findAppointmentById(appointmentId: string): Promise<AppointmentRecord | null> {
+    const appointment = await this.prisma.appointment.findUnique({
+      where: { id: appointmentId },
+      include: appointmentInclude,
+    });
+    return appointment ? toAppointment(appointment) : null;
+  }
 }
 
 export function encodeAppointmentCursor(cursor: { createdAt: Date; id: string }): string {
@@ -511,12 +765,87 @@ function toAppointment(
     agentId: appointment.agentId,
     slotId: appointment.slotId,
     customerName: appointment.customerName,
+    customerEmail: appointment.customerEmail,
+    customerPhone: appointment.customerPhone,
+    customerTimeZone: appointment.customerTimeZone,
     status: appointment.status,
     createdAt: appointment.createdAt,
     cancelledAt: appointment.cancelledAt,
     startsAt: appointment.slot.startsAt,
     endsAt: appointment.slot.endsAt,
+    history: appointment.events.map((event): AppointmentEventRecord => ({
+      id: event.id,
+      type: event.type as AppointmentEventRecord['type'],
+      fromStatus: event.fromStatus,
+      toStatus: event.toStatus,
+      slotId: event.slotId,
+      createdAt: event.createdAt,
+    })),
   };
+}
+
+async function enqueueAppointmentNotifications(
+  tx: BookingTransaction,
+  input: {
+    appointmentId: string;
+    slotId: string;
+    customerEmail: string | null;
+    startsAt: Date;
+    now: Date;
+    lifecycle: 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  },
+): Promise<void> {
+  if (!input.customerEmail) {
+    return;
+  }
+
+  if (input.lifecycle !== 'CONFIRMED') {
+    await tx.appointmentNotification.updateMany({
+      where: {
+        appointmentId: input.appointmentId,
+        type: { in: ['REMINDER_24H', 'REMINDER_1H'] },
+        status: { in: ['PENDING', 'PROCESSING'] },
+      },
+      data: { status: 'CANCELLED', claimToken: null },
+    });
+  }
+
+  type NotificationType =
+    'CONFIRMATION' | 'REMINDER_24H' | 'REMINDER_1H' | 'CANCELLATION' | 'RESCHEDULED';
+  const notifications: Array<{ type: NotificationType; schedule: Date; suffix: string }> = [
+    {
+      type:
+        input.lifecycle === 'CONFIRMED'
+          ? 'CONFIRMATION'
+          : input.lifecycle === 'CANCELLED'
+            ? 'CANCELLATION'
+            : 'RESCHEDULED',
+      schedule: input.now,
+      suffix: input.lifecycle === 'CONFIRMED' ? 'CONFIRMATION' : input.lifecycle,
+    },
+  ];
+
+  if (input.lifecycle !== 'CANCELLED') {
+    const reminder24h = new Date(input.startsAt.getTime() - 24 * 60 * 60_000);
+    const reminder1h = new Date(input.startsAt.getTime() - 60 * 60_000);
+    if (reminder24h > input.now) {
+      notifications.push({ type: 'REMINDER_24H', schedule: reminder24h, suffix: 'REMINDER_24H' });
+    }
+    if (reminder1h > input.now) {
+      notifications.push({ type: 'REMINDER_1H', schedule: reminder1h, suffix: 'REMINDER_1H' });
+    }
+  }
+
+  await tx.appointmentNotification.createMany({
+    data: notifications.map((notification) => ({
+      appointmentId: input.appointmentId,
+      slotId: input.slotId,
+      dedupeKey: `${input.appointmentId}:${notification.suffix}:${input.slotId}`,
+      type: notification.type,
+      scheduledAt: notification.schedule,
+    })),
+    skipDuplicates: true,
+  });
 }
 
 function isUniqueViolation(error: unknown): boolean {

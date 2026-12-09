@@ -9,6 +9,8 @@ export default tseslint.config(
       '**/.turbo/**',
       '**/coverage/**',
       '**/next-env.d.ts',
+      'apps/web/*-demo/**',
+      'basera-desktop-staging/**',
     ],
   },
   ...tseslint.configs.recommended,

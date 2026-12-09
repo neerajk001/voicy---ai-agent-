@@ -1,9 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import type { BookingReceipt, OfferDto } from '@voice/contracts';
+import type { BookingContact, BookingReceipt, OfferDto, SlotDto } from '@voice/contracts';
 import Link from 'next/link';
-import { useCallback, useReducer, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useReducer, useState, type FormEvent } from 'react';
 
 import { BookingOfferCard } from '@/components/booking/booking-offer-card';
 import { MicButton } from '@/components/voice/mic-button';
@@ -13,10 +13,13 @@ import { useRecorder, type RecordedAudio } from '@/hooks/use-recorder';
 import { useSpeech } from '@/hooks/use-speech';
 import {
   confirmPublicOffer,
+  cancelPublicAppointment,
   declinePublicOffer,
   endPublicSession,
   getPublicAgent,
+  listPublicAppointmentSlots,
   PublicApiError,
+  reschedulePublicAppointment,
   startPublicSession,
   submitAudioTurn,
   submitTextTurn,
@@ -30,9 +33,13 @@ export function TalkClient({ slug }: { slug: string }) {
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [input, setInput] = useState('');
   const [agreed, setAgreed] = useState(false);
-  const [session, setSession] = useState<{ id: string; token: string; expiresAt: string } | null>(
-    null,
-  );
+  const [session, setSession] = useState<{
+    id: string;
+    token: string;
+    expiresAt: string;
+    maxTurns: number;
+    remainingTurns: number;
+  } | null>(null);
   const [ended, setEnded] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +47,11 @@ export function TalkClient({ slug }: { slug: string }) {
   const [receipt, setReceipt] = useState<BookingReceipt | null>(null);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
+  const [rescheduleSlots, setRescheduleSlots] = useState<SlotDto[] | null>(null);
+  const [rescheduleBusy, setRescheduleBusy] = useState(false);
+  const [clockMs, setClockMs] = useState(() => Date.now());
   const display = useQuery({
     queryKey: ['public-agent', slug],
     queryFn: () => getPublicAgent(slug),
@@ -62,11 +74,14 @@ export function TalkClient({ slug }: { slug: string }) {
   );
 
   const finishTurn = useCallback(
-    (transcription: string, reply: string, nextOffer: OfferDto | null) => {
+    (transcription: string, reply: string, nextOffer: OfferDto | null, remainingTurns: number) => {
       addMessages({ role: 'user', text: transcription }, { role: 'assistant', text: reply });
+      setSession((current) => (current ? { ...current, remainingTurns } : current));
       if (nextOffer) {
         setOffer(nextOffer);
         setReceipt(null);
+        setCancelled(false);
+        setRescheduleSlots(null);
         setOfferError(null);
       }
       if (!speechSupported) {
@@ -105,7 +120,7 @@ export function TalkClient({ slug }: { slug: string }) {
           crypto.randomUUID(),
           audio.blob,
         );
-        finishTurn(result.transcription, result.reply, result.offer);
+        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
       } catch (caught) {
         handleError(caught);
       }
@@ -120,7 +135,11 @@ export function TalkClient({ slug }: { slug: string }) {
   });
 
   const status = state.status;
-  const active = Boolean(session) && !ended;
+  const sessionSecondsRemaining = session
+    ? Math.max(0, Math.ceil((new Date(session.expiresAt).getTime() - clockMs) / 1_000))
+    : 0;
+  const sessionExpired = Boolean(session) && sessionSecondsRemaining === 0;
+  const active = Boolean(session) && !ended && !sessionExpired;
   const busy = status === 'REQUESTING_MIC' || status === 'RECORDING' || status === 'PROCESSING';
 
   const handleStart = useCallback(async () => {
@@ -135,11 +154,15 @@ export function TalkClient({ slug }: { slug: string }) {
         id: created.sessionId,
         token: created.sessionToken,
         expiresAt: created.expiresAt,
+        maxTurns: created.maxTurns,
+        remainingTurns: created.maxTurns,
       });
       setEnded(false);
       setMessages([]);
       setOffer(null);
       setReceipt(null);
+      setCancelled(false);
+      setRescheduleSlots(null);
       dispatch({ type: 'END' });
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not start the session.');
@@ -161,6 +184,7 @@ export function TalkClient({ slug }: { slug: string }) {
     }
     setEnded(true);
     setOffer(null);
+    setRescheduleSlots(null);
   }, [cancelSpeech, recorder, session]);
 
   const handleTextSubmit = useCallback(
@@ -175,7 +199,7 @@ export function TalkClient({ slug }: { slug: string }) {
       setInput('');
       try {
         const result = await submitTextTurn(session.token, session.id, crypto.randomUUID(), text);
-        finishTurn(result.transcription, result.reply, result.offer);
+        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
       } catch (caught) {
         setInput(text);
         handleError(caught);
@@ -194,21 +218,34 @@ export function TalkClient({ slug }: { slug: string }) {
     }
   }, [active, recorder, status]);
 
-  const handleConfirm = useCallback(async () => {
-    if (!session || !offer) {
+  useEffect(() => {
+    if (!session || ended || sessionExpired) {
       return;
     }
-    setOfferBusy(true);
-    setOfferError(null);
-    try {
-      setReceipt(await confirmPublicOffer(session.token, session.id, offer.id));
-      setOffer(null);
-    } catch (caught) {
-      setOfferError(caught instanceof Error ? caught.message : 'Could not confirm.');
-    } finally {
-      setOfferBusy(false);
-    }
-  }, [offer, session]);
+    const timer = window.setInterval(() => setClockMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [ended, session, sessionExpired]);
+
+  const handleConfirm = useCallback(
+    async (contact: BookingContact) => {
+      if (!session || !offer) {
+        return;
+      }
+      setOfferBusy(true);
+      setOfferError(null);
+      try {
+        setReceipt(await confirmPublicOffer(session.token, session.id, offer.id, contact));
+        setOffer(null);
+        setCancelled(false);
+        setRescheduleSlots(null);
+      } catch (caught) {
+        setOfferError(caught instanceof Error ? caught.message : 'Could not confirm.');
+      } finally {
+        setOfferBusy(false);
+      }
+    },
+    [offer, session],
+  );
 
   const handleDecline = useCallback(async () => {
     if (!session || !offer) {
@@ -224,6 +261,66 @@ export function TalkClient({ slug }: { slug: string }) {
       setOfferBusy(false);
     }
   }, [offer, session]);
+
+  const handleCancel = useCallback(async () => {
+    if (!receipt?.manageToken || cancelled) {
+      return;
+    }
+    setCancelBusy(true);
+    setOfferError(null);
+    try {
+      await cancelPublicAppointment(receipt.appointmentId, receipt.manageToken);
+      setCancelled(true);
+    } catch (caught) {
+      setOfferError(caught instanceof Error ? caught.message : 'Could not cancel the appointment.');
+    } finally {
+      setCancelBusy(false);
+    }
+  }, [cancelled, receipt]);
+
+  const handleLoadReschedule = useCallback(async () => {
+    if (!receipt?.manageToken) {
+      return;
+    }
+    setRescheduleBusy(true);
+    setOfferError(null);
+    try {
+      setRescheduleSlots(
+        await listPublicAppointmentSlots(receipt.appointmentId, receipt.manageToken),
+      );
+    } catch (caught) {
+      setOfferError(caught instanceof Error ? caught.message : 'Could not load alternative times.');
+      setRescheduleSlots(null);
+    } finally {
+      setRescheduleBusy(false);
+    }
+  }, [receipt]);
+
+  const handleReschedule = useCallback(
+    async (slotId: string) => {
+      if (!receipt?.manageToken) {
+        return;
+      }
+      setRescheduleBusy(true);
+      setOfferError(null);
+      try {
+        const updated = await reschedulePublicAppointment(
+          receipt.appointmentId,
+          receipt.manageToken,
+          slotId,
+        );
+        setReceipt((previous) =>
+          previous ? { ...previous, startsAt: updated.startsAt, endsAt: updated.endsAt } : previous,
+        );
+        setRescheduleSlots(null);
+      } catch (caught) {
+        setOfferError(caught instanceof Error ? caught.message : 'Could not change the time.');
+      } finally {
+        setRescheduleBusy(false);
+      }
+    },
+    [receipt],
+  );
 
   if (display.isPending) {
     return (
@@ -260,7 +357,8 @@ export function TalkClient({ slug }: { slug: string }) {
         <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
           You are talking to an AI assistant. Your message is sent to third-party speech and
           language providers for processing; this app does not retain raw audio. Transcripts are
-          stored for a limited retention period and can be deleted by the business.{' '}
+          stored for a limited period. If you confirm a booking, your name, contact details, and
+          appointment information are shared with the business and retained separately.{' '}
           <Link href="/privacy" className="font-medium underline underline-offset-2">
             Read the privacy notice.
           </Link>
@@ -269,6 +367,11 @@ export function TalkClient({ slug }: { slug: string }) {
 
       {!active ? (
         <section className="space-y-3 rounded-lg border border-neutral-200 bg-white p-5">
+          {sessionExpired ? (
+            <p role="alert" className="text-sm text-amber-800">
+              This conversation expired. Start a new conversation to continue.
+            </p>
+          ) : null}
           <label className="flex items-start gap-2 text-sm text-neutral-700">
             <input
               type="checkbox"
@@ -301,7 +404,7 @@ export function TalkClient({ slug }: { slug: string }) {
             <VoiceStatusIndicator status={status} error={state.error} />
             <span className="text-xs text-neutral-500">
               {session
-                ? `Expires ${formatDateTime(session.expiresAt, viewerTimeZone)} (${viewerTimeZone})`
+                ? `${formatCountdown(sessionSecondsRemaining)} · ${session.remainingTurns}/${session.maxTurns} turns left`
                 : null}
             </span>
           </div>
@@ -380,7 +483,15 @@ export function TalkClient({ slug }: { slug: string }) {
           viewerTimeZone={viewerTimeZone}
           busy={offerBusy}
           error={offerError}
-          onConfirm={() => void handleConfirm()}
+          cancelBusy={cancelBusy}
+          cancelled={cancelled}
+          onCancel={() => void handleCancel()}
+          rescheduleSlots={rescheduleSlots}
+          rescheduleBusy={rescheduleBusy}
+          onLoadReschedule={() => void handleLoadReschedule()}
+          onReschedule={(slotId) => void handleReschedule(slotId)}
+          requireContact
+          onConfirm={(contact) => void handleConfirm(contact)}
           onDecline={() => void handleDecline()}
         />
       ) : null}
@@ -393,10 +504,8 @@ export function TalkClient({ slug }: { slug: string }) {
   );
 }
 
-function formatDateTime(value: string, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(value));
+function formatCountdown(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `Expires in ${minutes}:${String(seconds).padStart(2, '0')}`;
 }

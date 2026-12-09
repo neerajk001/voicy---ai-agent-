@@ -13,6 +13,7 @@ export function PublishCard({ agentId }: { agentId: string }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [lastPublished, setLastPublished] = useState<PublishResult | null>(null);
+  const [unpublishPrompt, setUnpublishPrompt] = useState(false);
 
   const agent = useQuery({
     queryKey: ['agent', agentId],
@@ -84,12 +85,7 @@ export function PublishCard({ agentId }: { agentId: string }) {
             <button
               type="button"
               disabled={publish.isPending || unpublish.isPending}
-              onClick={() => {
-                if (window.confirm('Unpublish and revoke active public sessions?')) {
-                  setError(null);
-                  unpublish.mutate();
-                }
-              }}
+              onClick={() => setUnpublishPrompt(true)}
               className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm text-neutral-700 hover:bg-neutral-50 disabled:cursor-not-allowed"
             >
               Unpublish
@@ -97,6 +93,37 @@ export function PublishCard({ agentId }: { agentId: string }) {
           ) : null}
         </div>
       </div>
+
+      {agent.data.published && unpublishPrompt ? (
+        <div
+          role="alertdialog"
+          aria-label="Confirm agent unpublish"
+          className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+        >
+          <p>Unpublish this agent and revoke active public sessions?</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={publish.isPending || unpublish.isPending}
+              onClick={() => {
+                setError(null);
+                unpublish.mutate(undefined, { onSettled: () => setUnpublishPrompt(false) });
+              }}
+              className="rounded-md bg-red-700 px-3 py-2 font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-red-300"
+            >
+              {unpublish.isPending ? 'Unpublishing…' : 'Yes, unpublish'}
+            </button>
+            <button
+              type="button"
+              disabled={unpublish.isPending}
+              onClick={() => setUnpublishPrompt(false)}
+              className="rounded-md border border-red-300 px-3 py-2 font-medium text-red-800 hover:bg-red-100 disabled:cursor-not-allowed"
+            >
+              Keep published
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {url ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">

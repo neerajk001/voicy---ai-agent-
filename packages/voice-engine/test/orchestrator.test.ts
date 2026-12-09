@@ -22,6 +22,7 @@ function deps(
     tools?: ToolExecutor;
     maxToolCalls?: number;
     maxLlmCalls?: number;
+    onProviderCall?: (provider: 'stt' | 'llm') => void;
   } = {},
 ) {
   return {
@@ -33,6 +34,7 @@ function deps(
     tools: overrides.tools,
     maxToolCalls: overrides.maxToolCalls,
     maxLlmCalls: overrides.maxLlmCalls,
+    onProviderCall: overrides.onProviderCall,
   };
 }
 
@@ -41,6 +43,14 @@ function textTurn(text: string, extra: Partial<TurnRequest> = {}): TurnRequest {
 }
 
 describe('runTurn text path', () => {
+  it('reports provider attempts immediately before provider calls', async () => {
+    const calls: string[] = [];
+
+    await runTurn(deps({ onProviderCall: (provider) => calls.push(provider) }), textTurn('hello'));
+
+    expect(calls).toEqual(['llm']);
+  });
+
   it('returns the transcription, reply and metrics', async () => {
     const result = await runTurn(deps(), textTurn('What are your opening hours?'));
 

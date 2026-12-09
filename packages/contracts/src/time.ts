@@ -118,10 +118,11 @@ export function localDateTimeToUtc(localDateTime: string, timeZone: string): Dat
   }
   const { year, month, day } = parseLocalDate(localDate);
   const target = Date.UTC(year, month - 1, day, hour, minute, 0);
-  let guess = target;
-  for (let iteration = 0; iteration < 3; iteration += 1) {
-    const parts = zonedParts(new Date(guess), timeZone);
-    const actual = Date.UTC(
+  const candidates = new Set<number>();
+  // Sample offsets around the requested date to resolve both sides of DST folds.
+  for (const sample of [target - 86_400_000, target, target + 86_400_000]) {
+    const parts = zonedParts(new Date(sample), timeZone);
+    const represented = Date.UTC(
       parts.year,
       parts.month - 1,
       parts.day,
@@ -129,7 +130,24 @@ export function localDateTimeToUtc(localDateTime: string, timeZone: string): Dat
       parts.minute,
       parts.second,
     );
-    guess += target - actual;
+    candidates.add(target - (represented - sample));
   }
-  return new Date(guess);
+
+  const matching = [...candidates]
+    .filter((candidate) => {
+      const parts = zonedParts(new Date(candidate), timeZone);
+      return (
+        parts.year === year &&
+        parts.month === month &&
+        parts.day === day &&
+        parts.hour === hour &&
+        parts.minute === minute
+      );
+    })
+    .sort((a, b) => a - b);
+  if (matching.length === 0) {
+    throw new Error('Local date time does not exist in this timezone');
+  }
+  // When a fall-back repeats a wall time, consistently choose its first occurrence.
+  return new Date(matching[0] as number);
 }

@@ -315,6 +315,43 @@ Next: provide VPS host/user + key, domain/DNS, then run the manual deploy and ve
 
 Next: finish M06 gaps above; M07 remains blocked pending owner approval, VPS specs, credentials, model/pricing and budget.
 
+## Remediation R1 — spend, request security, retention, and privacy controls (2026-12-07)
+
+Status: implemented locally; database integration and browser/deployment verification remain pending.
+
+Changed:
+- Voice engine aggregates provider model usage across tool/continuation calls.
+- Turn persistence records input/output token counts and cached-turn results are marked explicitly.
+- Public live spend reservations now release on failure, reconcile to actual usage when reported, and avoid double charging cached idempotent requests.
+- Production configuration supports and requires per-owner public turn and spend budgets when public live inference is enabled.
+- Public owner turn buckets are tenant-scoped in addition to IP, agent, and global buckets.
+- API state-changing requests reject mismatched browser origins; malformed request IDs are replaced with server-generated UUIDs.
+- API and Nginx security headers were added, including CSP and HSTS in the HTTPS server block.
+- Production retention scheduling is required and runs once at startup before the periodic interval.
+- Owner API adds authenticated data export and explicit account-data deletion; exports omit public session token hashes and serialize BigInt values safely.
+- Added `docs/REMEDIATION-PLAN.md` and ADR-61..64.
+
+Checks run:
+- Direct TypeScript checks for `@voice/contracts`, `@voice/engine`, and `@voice/api` → pass.
+- Voice-engine Vitest suite → 21 passed.
+- API auth/config/app/retention Vitest suites → 30 passed.
+- Root `pnpm`/Turbo gates remain blocked by the local pnpm 10.32.1 Corepack `EPERM` rename failure.
+- Public integration test was attempted with `TEST_DATABASE_URL` pointed at the documented local port, but PostgreSQL was not listening on `localhost:5435`; 14 tests failed during setup and no application assertions ran.
+
+Known gaps:
+- Spend integration tests must be rerun against a live local PostgreSQL test database; existing expectations were updated for reconciliation semantics.
+- Account deletion currently deletes application tenant data immediately but does not delete the external Clerk identity; the owner settings/export/delete screen is now implemented.
+- Retention scheduler remains process-local; multi-instance coordination is still pending.
+- CSP/HSTS require validation against a real Clerk production build and HTTPS deployment.
+- Live provider usage and real browser authentication remain blocked by explicit approval/credentials.
+
+Additional checks:
+- Web production build with the new `/settings` route → pass; route list includes `/settings`.
+- Web TypeScript, API TypeScript, ESLint, Prettier, contracts tests, engine tests, and web tests → pass.
+- Deployment workflow now requires a reviewed `DEPLOY_KNOWN_HOSTS` secret and strict SSH host-key checking; workflow was not triggered.
+
+Next milestone: R2 — verify the new spend/privacy behavior with PostgreSQL, then implement customer booking operations and owner-facing account/privacy UI.
+
 - Redesigned `/agents/new` with the Voicy workspace shell, branded setup hero, guidance panel, responsive form card, focus states and preserved AgentForm behavior. Local build, lint and TypeScript checks passed. Deployed through CI/CD in commit `d1fd587`.
 - Updated `/agents/new` to the approved dark/amber reference direction, added waveform setup rail and form placeholders, and removed gradients from the workspace. Local production build passed. Pending CI/CD deployment.
 - Restyled Dashboard, Agents and Privacy to match the dark/amber Voicy workspace, including active navigation states, metrics/list cards and privacy content sections. Local production build passed.
@@ -471,3 +508,546 @@ Changed:
 - Added `NEXT_PUBLIC_PRIVACY_CONTACT` to the web build-arg/runtime injection path so public configuration is not silently lost when the web container is recreated.
 
 Validation pending: GitHub Actions YAML/Compose validation and an owner-approved live VPS deploy. No production deployment was triggered.
+
+## Remediation R2 — booking contact capture (2026-12-07)
+
+Changed:
+- Added strict, bounded email and phone validation to booking confirmation requests.
+- Public confirmations now require at least one contact method before creating an appointment; retries of an already-confirmed offer remain idempotent.
+- Persisted optional customer email and phone on appointments with a forward-only Prisma migration.
+- Returned contact details in booking receipts and appointment DTOs, and displayed them in the owner appointments view.
+- Added public/private confirmation form fields with clear required/optional copy and client-side validation feedback.
+- Updated booking integration fixtures to include contact details for public confirmations.
+
+Checks:
+- `prisma generate --schema packages/database/prisma/schema.prisma` → success.
+- Contracts, database, API and web TypeScript checks → success.
+- Contracts tests → 23 passed.
+- API focused tests → 30 passed.
+- Web tests → 7 passed.
+- ESLint and focused Prettier checks → success.
+- Web production build → pending after this slice.
+- PostgreSQL integration suite → still blocked locally because `localhost:5435` is unavailable; no application assertions ran.
+
+Known gaps:
+- Email delivery, reminders and rescheduling are not implemented; they remain the next booking-operations workstream.
+- A live migration/backup-restore rehearsal still requires an owner-approved database environment.
+
+## Remediation R3 — public cancellation recovery (2026-12-07)
+
+Changed:
+- Added a 30-day HMAC-signed appointment management token to public booking receipts; the token contains only the appointment id and expiry and is never placed in a URL.
+- Added an idempotent public cancellation endpoint that validates the token before changing a confirmed appointment to `CANCELLED`.
+- Added customer-facing cancellation action and confirmation state to the public booking receipt.
+- Added integration coverage for token issuance and repeated cancellation.
+- Added COOP/CORP security headers to the API and HTTPS reverse proxy, alongside the existing CSRF, CSP, HSTS and nosniff controls.
+
+Checks:
+- Web production build → success.
+- Web tests → 7 passed.
+- API typecheck, focused API tests, ESLint and Prettier → success.
+- PostgreSQL booking integration suite → blocked before assertions because `localhost:5435` is unavailable; all 16 cases failed during database setup.
+
+Known gaps:
+- Rescheduling, reminders, email confirmation delivery, booking status history and customer timezone persistence remain unimplemented.
+
+## Remediation R4 — owner usage visibility and destructive-action UX (2026-12-07)
+
+Changed:
+- Added tenant-scoped `GET /api/v1/me/usage` reporting turns, success/failure totals, input/output tokens, estimated turn spend, and public reserved/actual spend as precision-safe decimal strings.
+- Added a usage and spend panel to Settings so owners can inspect the default 30-day window without database access.
+- Included customer email and phone fields in privacy exports.
+- Replaced browser `window.confirm()` usage for account deletion with an accessible in-page confirmation dialog.
+
+Checks:
+- Contracts, database, API and web TypeScript checks → success.
+- Focused API tests → 30 passed.
+- Web tests → 7 passed.
+- ESLint, Prettier, Prisma validation and web production build → success.
+
+Known gaps:
+- Usage summaries are current-period aggregates; time-series charts, alerts, plan entitlements and billing remain future work.
+
+## Remediation R5 — repeatable baseline evidence (2026-12-07)
+
+Changed:
+- Added `node scripts/audit-baseline.mjs` and the `audit:baseline` package script.
+- The optional `--gates` mode records runtime versions, git revision, diff-check status, package typechecks and direct contracts/API/web test outcomes in ignored JSON/Markdown reports under `tests/baseline/`.
+- The audit reports Corepack/pnpm failures separately instead of hiding them behind a monorepo command.
+
+Checks:
+- Baseline audit with `--gates` → 10/11 checks passed; the only failure is the environment’s Corepack/pnpm `EPERM` self-update/rename error.
+- Direct API/web typechecks → success.
+
+## Remediation R6 — multi-instance retention lock (2026-12-07)
+
+Changed:
+- Wrapped Prisma retention expiry/deletion and counting in one transaction protected by `pg_advisory_xact_lock('voice-studio-retention')`.
+- Kept the scheduler’s process-local overlap guard for fast duplicate-tick suppression while the database lock coordinates separate API instances.
+- Updated retention summaries and tests to make the execution state explicit.
+
+Checks:
+- Retention tests → 2 passed.
+- API typecheck and focused retention lint → success.
+
+## Remediation R7 — confirmation-attempt abuse limit (2026-12-07)
+
+Changed:
+- Added a persisted daily cap for public booking confirmation attempts, keyed by the opaque session token hash.
+- Replayed confirmations remain idempotent while rapid confirmation abuse fails with `429 RATE_LIMIT`.
+- Added `PUBLIC_BOOKING_CONFIRMS_PER_DAY` to configuration and deployment examples.
+
+Checks:
+- API typecheck, focused lint and Prettier checks → success.
+
+## Remediation R8 — CI dependency gate and destructive-action UX (2026-12-07)
+
+Changed:
+- Added `pnpm audit --audit-level high` to the GitHub verification workflow after frozen-lockfile installation.
+- Replaced owner appointment cancellation/deletion browser dialogs with accessible in-page confirmation controls.
+
+Checks:
+- Web TypeScript/tests and production build → previously passing; current component changes are covered by the next verification run.
+- CI workflow was edited but not executed locally or remotely.
+
+## Remediation R9 — customer self-service rescheduling (2026-12-07)
+
+Changed:
+- Added signed-token slot lookup and rescheduling endpoints with bounded date input, no-store responses and same-origin protections.
+- Added an atomic repository transaction that verifies the appointment, agent ownership, future target slot and competing confirmed appointments; uniqueness races return `SLOT_UNAVAILABLE`.
+- Added a public receipt “Change time” flow that loads available slots, updates the displayed timezone-aware receipt and keeps cancellation available.
+- Added integration coverage for slot lookup, successful rescheduling, repeated cancellation after rescheduling and forged-token rejection.
+
+Checks:
+- Contracts/database/API/web TypeScript checks → success.
+- Contracts tests → 23 passed.
+- Focused API tests → 31 passed.
+- Web tests → 7 passed.
+- ESLint, focused Prettier checks and web production build → success.
+- PostgreSQL integration suite → not rerun because the documented local `localhost:5435` test database remains unavailable; the new integration cases are present but not executed against a live database.
+
+Known gaps:
+- Email confirmation delivery, reminders, booking status history and customer timezone persistence remain deferred.
+
+## Remediation R10 — complete destructive-action accessibility pass (2026-12-07)
+
+Changed:
+- Replaced remaining browser confirmation dialogs for agent archive, unpublish, slot removal, transcript deletion and agent-list archive with inline accessible confirmation controls.
+- Kept mutation buttons disabled while the destructive request is in flight and preserved visible error states.
+
+Checks:
+- `rg "window\\.confirm" apps/web/src` → no matches.
+- Web TypeScript, ESLint, tests (7 passed) and production build → success.
+
+## Remediation R11 — bounded API shutdown drain (2026-12-07)
+
+Changed:
+- Added an idempotent shutdown guard and a 20-second drain deadline around the HTTP server close path.
+- The API now logs a timeout and exits non-zero if active connections do not drain, while still disconnecting Prisma cleanly when possible.
+- Documented the restart behavior in the operations runbook and remediation plan.
+
+Checks:
+- API TypeScript, ESLint and focused tests → success.
+
+## Remediation R12 — public appointment token-probing limit (2026-12-07)
+
+Changed:
+- Added an atomic per-IP ten-minute budget for public appointment cancellation, availability lookup and rescheduling endpoints.
+- Invalid management tokens consume the same bounded action budget, slowing token probing without revealing whether an appointment exists.
+- Added `PUBLIC_APPOINTMENT_ACTIONS_PER_10MIN` to runtime configuration and deployment examples.
+
+Checks:
+- API typecheck, focused API tests, ESLint and formatting → success.
+
+## Remediation R13 — usable privacy exports (2026-12-07)
+
+Changed:
+- Added `GET /me/export?format=csv` with safe CSV escaping for tenant appointments and transcripts.
+- Added a Settings CSV download action; the existing JSON download remains the complete structured archive.
+- Added the export format contract and API documentation.
+
+Checks:
+- Contracts/API/web typechecks, API/web tests, ESLint, Prisma validation, web production build and formatting → success.
+
+## Remediation R15 — appointment lifecycle history (2026-12-07)
+
+Changed:
+- Added a forward-only `AppointmentEvent` table and migration, with initial confirmation events backfilled for existing appointments.
+- Confirmation, cancellation and rescheduling now write lifecycle events in the same transaction as the appointment mutation.
+- Owner appointment DTOs and the appointments screen expose expandable activity history.
+
+Checks:
+- Database/API/web typechecks, Prisma validation, API/contracts/web tests, web production build, ESLint and formatting → success.
+
+## Remediation R16 — customer timezone persistence (2026-12-07)
+
+Changed:
+- Added validated IANA customer timezone capture at confirmation and persisted it on appointments.
+- Public confirmation automatically sends the visitor browser timezone; owner DTOs, JSON/CSV exports and receipts preserve it.
+- Added a forward-only migration and updated API/database documentation.
+
+Checks:
+- Database/API/web typechecks, Prisma validation, API/contracts/web tests, ESLint and formatting → success.
+
+## Remediation R14 — severity-ranked audit evidence (2026-12-07)
+
+Changed:
+- Added `docs/SECURITY-AUDIT.md` with Critical/High/Medium/Low findings, mitigation state, evidence and residual release blockers.
+- Linked the audit from the remediation plan so production-readiness decisions have one explicit source of truth.
+
+## Remediation R17 — durable appointment notification outbox (2026-12-07)
+
+Changed:
+- Added `AppointmentNotification` persistence with dedupe keys, lifecycle types, scheduled delivery timestamps, status, retry count and bounded error state.
+- Booking confirmation, cancellation and rescheduling enqueue notifications in the same Prisma transaction as the appointment mutation; stale reminders are cancelled after changes.
+- Added a PostgreSQL row-lock/`SKIP LOCKED` worker with a 5-attempt retry ceiling and a bounded API scheduler that drains due work after startup.
+- Added deterministic disabled and mock providers. Production public access rejects local email modes; the real owner-approved SMTP/provider adapter remains deliberately unimplemented until credentials and policy are authorized.
+
+Checks:
+- Prisma generate and validate → success.
+- API typecheck → success.
+- Focused API tests (`notifications`, `config`, `retention`) → 21 passed.
+- Database integration migration and end-to-end email delivery → blocked pending the isolated PostgreSQL service and approved provider.
+
+Known gaps:
+- No real email is sent in this repository-only pass. Provider integration, bounce/complaint handling, delivery metrics and live smoke testing remain release gates.
+
+## Remediation R18 — daily owner analytics (2026-12-07)
+
+Changed:
+- Added UTC daily analytics points for sessions, turns, successful/failed turns and confirmed bookings.
+- Added a zero-filled daily activity view to the owner analytics screen so quiet days and conversion activity are visible without database access.
+- Kept the existing aggregate metrics and scoped the new queries by owner-owned agent id.
+
+Checks:
+- Contracts, API and web typechecks → success.
+- API/contracts/web tests → success (35 / 23 / 7).
+- Targeted ESLint → success.
+
+Known gaps:
+- Provider-cost breakdowns, alerts, operator dashboards and audit-log views are still open.
+
+## Remediation R19 — agent draft conflict protection (2026-12-07)
+
+Changed:
+- Added optional `expectedUpdatedAt` to agent update requests.
+- Made Prisma draft writes conditional on the loaded revision and distinguish missing agents from stale edits.
+- Added `409 AGENT_CONFLICT` handling and sent the current revision from the editor so multiple tabs cannot silently overwrite newer changes.
+- Added contract and service coverage for revision validation and conflict mapping.
+
+Checks:
+- API/web/contracts typechecks → success.
+- API tests → 36 passed; contracts tests → 25 passed.
+- Formatting and targeted lint → success.
+
+Known gaps:
+- A live multi-tab Clerk browser acceptance test remains part of the external release gate.
+
+## Remediation R20 — owner quota visibility (2026-12-07)
+
+Changed:
+- Extended the owner usage contract with separate private and public daily turn usage, limits and remaining capacity.
+- Derived quota state from the existing atomic `UsageBucket` rows using the configured server limits.
+- Added settings cards that warn when a quota is low or exhausted.
+
+Checks:
+- Contracts build, API/web typechecks → success.
+- API tests → 36 passed; contracts tests → 25 passed; web tests → 7 passed.
+- Formatting and targeted lint → success.
+
+Known gaps:
+- Spend-budget remaining values, provider-cost alerts and plan entitlements remain open; billing is intentionally deferred.
+
+## Remediation R21 — bulk availability generation (2026-12-07)
+
+Changed:
+- Added `POST /api/v1/agents/:agentId/slots/bulk` with bounded date validation and a 1,000-slot safety cap.
+- Generated future 30-minute slots from the agent’s configured weekly hours and IANA timezone.
+- Added duplicate-safe database insertion with a created/skipped result and owner UI controls.
+- Added contract and service tests for date validation, weekday matching and deterministic slot output.
+
+Checks:
+- Contracts/API/web typechecks → success.
+- API tests → 37 passed; contracts tests → 27 passed; web tests → 7 passed.
+- Formatting and targeted lint → success.
+
+Known gaps:
+- Holiday catalogs and bulk deletion remain open.
+
+## Remediation R22 — tenant-scoped blackout dates (2026-12-07)
+
+Changed:
+- Added `AvailabilityException` persistence and owner-scoped list/create/delete endpoints.
+- Added future-date validation, duplicate protection and a Slots UI for blackout dates with accessible removal confirmation.
+- Bulk slot generation now skips closed exception dates while preserving existing booked slots.
+- Added service tests for planning-horizon validation and exception lifecycle behavior.
+
+Checks:
+- Prisma generate/validate, contracts/API/web typechecks → success.
+- API tests → 40 passed; contracts tests → 29 passed; web tests → 7 passed.
+- Targeted lint and formatting → success.
+
+Known gaps:
+- Holiday catalogs and live DST acceptance remain open.
+
+## Remediation R23 — analytics cost totals and CSV export (2026-12-07)
+
+Changed:
+- Added persisted input-token, output-token and estimated-cost aggregates to agent analytics.
+- Added owner-scoped `GET /api/v1/agents/:agentId/analytics/export` with no-store CSV output containing summary and daily rows.
+- Added an Analytics “Download CSV” action with visible export error handling.
+
+Checks:
+- Contracts/API/web typechecks → success.
+- API tests → 40 passed; contracts tests → 29 passed; web tests → 7 passed.
+- Targeted lint, formatting, web build and diff checks → success.
+- Baseline audit → 10/11 checks passed; only the Windows Corepack/pnpm version probe failed with EPERM.
+
+Known gaps:
+- Provider-specific cost breakdowns, alerts, operator dashboards and audit-log views remain open.
+- Database-backed integration tests remain pending until PostgreSQL is available at the configured local endpoint.
+
+## Remediation R24 — safe bulk slot deletion (2026-12-07)
+
+Changed:
+- Added an owner-scoped bounded date-range deletion endpoint for future availability.
+- Deletion is relation-safe: slots with bookings or pending offers are preserved and counted as skipped.
+- Added an accessible confirmation flow to the Slots UI and service coverage for timezone boundaries.
+
+Checks:
+- Contracts/API/web typechecks → success.
+- API tests → 41 passed; contracts tests → 29 passed; web tests → 7 passed.
+- Targeted lint, formatting, web build and diff checks → success.
+
+Known gaps:
+- Holiday catalogs and live DST acceptance remain open; database-backed integration tests still require PostgreSQL.
+
+## Remediation R25 — session limits and expiry visibility (2026-12-07)
+
+Changed:
+- Added `maxTurns` to private/public session creation responses.
+- Added authoritative `remainingTurns` to successful and idempotently cached turn responses.
+- Added live expiry countdowns and remaining-turn indicators to the private playground and public talk UI.
+
+Checks:
+- Contracts/API/web typechecks → success.
+- Targeted formatting and lint → success.
+
+Known gaps:
+- Manual browser acceptance for countdown behavior and real Clerk/public provider flows remains external.
+
+## Remediation R26 — owner spend-budget visibility (2026-12-07)
+
+Changed:
+- Added tenant-scoped daily and monthly public spend summaries from reservation buckets.
+- Added remaining, reserved, actual and configured-limit values to the Settings UI.
+- Zero budgets are presented as not configured instead of being treated as unlimited.
+
+Checks:
+- Contracts/API/web typechecks → success.
+- API tests → 41 passed; contracts tests → 29 passed; web tests → 7 passed.
+- Targeted formatting, lint, web build and diff checks → success.
+
+Known gaps:
+- Provider-specific cost breakdowns, alerts and operator dashboards remain open.
+
+## Remediation R27 — expired-session recovery and voice accessibility (2026-12-07)
+
+Changed:
+- Voice screens now treat a countdown reaching zero as inactive and show an explicit restart path.
+- Expiry messaging uses an accessible alert while existing voice status remains a polite live region.
+- Removed the misleading state where users could still attempt actions after the visible countdown expired.
+
+Checks:
+- Web typecheck, tests → 7 passed, targeted lint and production build → success.
+
+Known gaps:
+- Manual microphone, TTS, mobile-browser and live-auth acceptance remain external.
+
+## Remediation R28 — spend threshold warnings (2026-12-09)
+
+Changed:
+- Daily and monthly spend cards now highlight when 80% of a configured budget is consumed.
+- Exhausted budgets receive a distinct limit-reached state; zero budgets remain labeled not configured.
+- Threshold calculation uses integer microdollars from actual plus reserved spend.
+
+Checks:
+- Web typecheck, tests → 7 passed; targeted lint, formatting, production build and diff checks → success.
+
+Known gaps:
+- Server-side notifications and operator alert delivery still require an alerting channel and remain open.
+
+## Remediation R29 — deterministic DST slot conversion (2026-12-09)
+
+Changed:
+- Local slot conversion now rejects nonexistent spring-forward wall times instead of silently shifting availability.
+- Repeated fall-back wall times consistently resolve to the earlier UTC occurrence.
+- Recorded the conversion rule in ADR-88.
+
+Checks:
+- Contracts typecheck → success.
+- Timezone contract tests → 7 passed, including spring-forward rejection and fall-back ambiguity.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+Known gaps:
+- Holiday catalogs and live timezone/DST acceptance remain open; local tests do not replace deployment-time locale/ICU verification.
+
+## Remediation R30 — refreshed local release evidence (2026-12-09)
+
+Changed:
+- Re-ran the repository baseline script in full local-gates mode and refreshed its ignored JSON/Markdown report under `tests/baseline/`.
+- All contracts, database, API and web typechecks passed; contracts, API and web unit suites passed.
+
+Checks:
+- `node scripts/audit-baseline.mjs --gates` → 10/11 checks passed.
+- The only failure remains `pnpm.cmd --version` with the local Windows Corepack/pnpm `EPERM`; direct installed binaries completed every test/typecheck gate.
+
+Known gaps:
+- PostgreSQL integration/evaluation/E2E, CI dependency audit, live authentication/provider, and deployment/restore gates remain unverified.
+
+## Remediation R31 — complete local baseline coverage (2026-12-09)
+
+Changed:
+- Expanded `audit-baseline.mjs --gates` to run repository format/lint checks, all five workspace typechecks, all four unit-test suites (including the voice engine), and the monorepo build when the pinned package manager is available.
+- Reports integration/evaluation and E2E as explicit skips because they require an isolated database and service/browser setup; build is skipped when pnpm bootstrap fails instead of repeating a guaranteed failure.
+- Excluded standalone `*-demo` and `basera-desktop-staging` prototypes from root ESLint/Prettier traversal; these are outside the SaaS workspace and remain untouched.
+
+Checks:
+- `node scripts/audit-baseline.mjs --gates` → 14 passed, 1 failed, 3 skipped.
+- Format, lint, all typechecks and unit suites passed. The sole failure is the pinned pnpm bootstrap (`EPERM`); build, integration/evaluation and E2E were clearly marked skipped.
+
+Known gaps:
+- Run build, integration/evaluation and E2E in the pinned-pnpm environment with an isolated PostgreSQL test database and Playwright browser.
+
+## Remediation R32 — disclose booking data before public consent (2026-12-09)
+
+Changed:
+- Updated the public privacy notice to disclose booking name, required email or phone, optional timezone, business access, appointment status history, and confirmation/reminder email use.
+- Clarified that appointment records are retained separately from deletable session transcripts and inherit the configured booking retention period.
+- Added a concise booking-data disclosure beside the public consent flow before a visitor starts.
+
+Checks:
+- Web typecheck → success.
+- Web unit tests → 7 passed.
+- Targeted ESLint, Prettier, production build and `git diff --check` → success.
+
+Known gaps:
+- Operator identity/contact, actual provider list and legal terms still require owner configuration and review before public launch.
+
+## Remediation R33 — require privacy contact before public production (2026-12-09)
+
+Changed:
+- Production API configuration now rejects `PUBLIC_ENABLED=true` unless `NEXT_PUBLIC_PRIVACY_CONTACT` is a valid email address or HTTPS URL.
+- The generic example remains usable for private/local setup but can no longer pass the public production launch gate.
+- Updated configuration docs and added a test for the missing/placeholder contact failure.
+
+Checks:
+- API typecheck → success.
+- API configuration tests → 18 passed, including rejection of the generic placeholder contact in public production.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+## Remediation R34 — recover stale appointment notification claims (2026-12-09)
+
+Changed:
+- Added a five-minute processing lease and persisted claim token for notification outbox rows.
+- Scheduler runs reclaim expired work, increment bounded attempts, and mark stale max-attempt claims failed instead of leaving them stuck indefinitely.
+- Claim-token fencing prevents a delayed previous worker from marking a newer retry complete; cancellation clears claims.
+- Scheduler batch-level repository errors are logged and contained so timer ticks do not become unhandled rejections.
+- Added the database migration and ADR-89; delivery is explicitly at-least-once across the provider-send/process-crash boundary.
+
+Checks:
+- Prisma format/generate/validation and API/database typechecks → success.
+- Full API unit suite → 44 passed; notification suite includes a claim-lease recovery/fencing test.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+## Remediation R35 — drain background work during shutdown (2026-12-09)
+
+Changed:
+- Retention and appointment-notification schedulers now stop their intervals and expose a promise that waits for the active run.
+- API shutdown awaits both scheduler drains before disconnecting Prisma, while the existing 20-second forced-exit deadline still applies.
+- Added unit coverage proving both schedulers wait for in-flight work.
+
+Checks:
+- API typecheck → success.
+- Full API unit suite → 46 passed, including both in-flight drain cases.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+## Remediation R36 — prevent formulas in CSV exports (2026-12-09)
+
+Changed:
+- Shared CSV serialization now prefixes untrusted string cells that begin with spreadsheet formula characters (including after leading whitespace).
+- Applied the sanitizer to owner data exports and analytics CSVs; numeric values remain numeric and standard quoting is retained.
+- Added focused cases for formula prefixes, whitespace bypasses, numeric values and CSV escaping.
+
+Checks:
+- API typecheck → success.
+- Full API unit suite → 53 passed.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+## Remediation R37 — apply security headers at application edges (2026-12-09)
+
+Changed:
+- Added a restrictive JSON-only CSP to direct API responses.
+- Added the production-compatible Clerk CSP and browser security headers to Next.js routes, so direct app responses receive them even outside Nginx.
+- Added API assertions for CSP presence and value.
+
+Checks:
+- API/web typechecks, API security tests (9 passed) and web production build → success.
+- Built Next route manifest contains CSP and all configured browser headers; the local HTTP smoke could not connect to the isolated shell server, so wire-level response headers remain unverified here.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+## Remediation R38 — show appointment emails in customer timezone (2026-12-09)
+
+Changed:
+- Confirmation, reminder, cancellation and rescheduling messages now format the appointment time in the saved customer IANA timezone.
+- Legacy records without a timezone explicitly use UTC.
+- Added test coverage for Los Angeles local time and the UTC fallback.
+
+Checks:
+- API typecheck → success.
+- Notification unit tests → 7 passed.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+## Remediation R39 — make public spend reservations atomic (2026-12-09)
+
+Changed:
+- Daily platform, monthly platform, and configured per-owner spend caps are now reserved in a single database transaction.
+- Scope acquisition, release and actual-cost reconciliation use stable ordering and one transaction; any rejected scope rolls back all earlier increments.
+- Added unit cases for failed-scope rollback, successful multi-scope commit, and atomic settlement operations.
+
+Checks:
+- API typecheck → success.
+- Full API unit suite → 57 passed, including three multi-scope reservation/settlement cases.
+- Targeted ESLint, Prettier and `git diff --check` → success.
+
+## Remediation R40 — reserve and account for full-turn model cost (2026-12-09)
+
+Changed:
+- Shared the engine's four-call per-turn ceiling with the public cost estimator and reserve the maximum input/output token spend for all four calls before a live public turn.
+- Record actual metered LLM cost without clamping it to the reservation; retain the conservative reserved STT component for audio until trusted decoded duration is part of the usage result.
+- Daily/monthly quota checks now include both outstanding reservations and reconciled actual spend, so overages consume remaining budget and block later requests.
+
+Checks:
+- Voice engine production TypeScript build → success.
+- API typecheck → success.
+- Full API unit suite → 58 passed.
+- Focused public cost and usage reservation tests → 4 passed, including actual-over-estimate settlement and quota SQL including actual spend.
+- Integration tests not run: require the isolated PostgreSQL test database; no provider credentials or live calls used.
+- `git diff --check` → success (Git emitted only working-tree line-ending notices).
+- Targeted Prettier check and ESLint → success.
+
+Known gap: usage results currently aggregate model tokens without per-call provider pricing metadata; estimates use configured token rates and reserve the engine's maximum call count.
+
+## Remediation R41 — account conservatively for failed provider attempts (2026-12-09)
+
+Changed:
+- The voice engine reports immediately before each STT/LLM provider request.
+- Public turn pre-provider failures release their spend reservation; failures after a provider attempt settle the full reservation as conservative actual spend because the provider may have processed a request whose response was lost.
+- Added coverage for provider attempt hooks and ambiguous provider failure settlement.
+
+Checks:
+- Voice engine production TypeScript build and API typecheck → success.
+- Voice engine unit suite → 22 passed; API unit suite → 59 passed.
+- Focused public cost and usage reservation tests → 5 passed, including ambiguous provider failure settlement.
+- Targeted Prettier, ESLint and `git diff --check` → success (Git emitted only line-ending notices).
+- Provider-backed integration and live cost reconciliation remain unverified without the isolated database and owner-approved provider credentials.

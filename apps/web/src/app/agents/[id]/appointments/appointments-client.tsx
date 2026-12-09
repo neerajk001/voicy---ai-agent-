@@ -33,6 +33,10 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
   const [status, setStatus] = useState<'ALL' | 'CONFIRMED' | 'CANCELLED'>('ALL');
   const [cursor, setCursor] = useState<string | undefined>();
   const [items, setItems] = useState<Awaited<ReturnType<typeof listAppointments>>['items']>([]);
+  const [pendingAction, setPendingAction] = useState<{
+    kind: 'cancel' | 'delete';
+    appointmentId: string;
+  } | null>(null);
   const agent = useQuery({
     queryKey: ['agent', agentId],
     queryFn: async () => getAgent(await getToken(), agentId),
@@ -147,17 +151,39 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
                   {formatRange(appointment.startsAt, appointment.endsAt, timeZone)} ·{' '}
                   {appointment.status}
                 </p>
+                {appointment.customerEmail || appointment.customerPhone ? (
+                  <p className="text-xs text-neutral-600">
+                    {[appointment.customerEmail, appointment.customerPhone]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                ) : null}
+                {appointment.customerTimeZone ? (
+                  <p className="text-xs text-neutral-500">
+                    Customer timezone: {appointment.customerTimeZone}
+                  </p>
+                ) : null}
+                {appointment.history.length > 1 ? (
+                  <details className="mt-2 text-xs text-neutral-600">
+                    <summary className="cursor-pointer hover:underline">Activity history</summary>
+                    <ol className="mt-1 space-y-1 pl-4">
+                      {appointment.history.map((event) => (
+                        <li key={event.id}>
+                          {event.type.toLowerCase()} · {formatHistoryDate(event.createdAt)}
+                        </li>
+                      ))}
+                    </ol>
+                  </details>
+                ) : null}
               </div>
               <div className="flex items-center gap-3 text-sm">
                 {appointment.status === 'CONFIRMED' ? (
                   <button
                     type="button"
                     disabled={cancel.isPending}
-                    onClick={() => {
-                      if (window.confirm('Cancel this appointment?')) {
-                        cancel.mutate(appointment.id);
-                      }
-                    }}
+                    onClick={() =>
+                      setPendingAction({ kind: 'cancel', appointmentId: appointment.id })
+                    }
                     className="text-red-700 hover:underline disabled:text-neutral-400"
                   >
                     Cancel
@@ -166,11 +192,9 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
                   <button
                     type="button"
                     disabled={remove.isPending}
-                    onClick={() => {
-                      if (window.confirm('Delete this cancelled appointment?')) {
-                        remove.mutate(appointment.id);
-                      }
-                    }}
+                    onClick={() =>
+                      setPendingAction({ kind: 'delete', appointmentId: appointment.id })
+                    }
                     className="text-neutral-600 hover:underline disabled:text-neutral-400"
                   >
                     Delete
@@ -180,6 +204,45 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {pendingAction ? (
+        <div
+          role="alertdialog"
+          aria-label="Confirm appointment action"
+          className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+        >
+          <p>
+            {pendingAction.kind === 'cancel'
+              ? 'Cancel this appointment? The slot will become available again.'
+              : 'Delete this cancelled appointment permanently?'}
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={cancel.isPending || remove.isPending}
+              onClick={() => {
+                const action = pendingAction;
+                setPendingAction(null);
+                if (action.kind === 'cancel') {
+                  cancel.mutate(action.appointmentId);
+                } else {
+                  remove.mutate(action.appointmentId);
+                }
+              }}
+              className="rounded-md bg-red-700 px-3 py-2 font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-red-300"
+            >
+              {cancel.isPending || remove.isPending ? 'Working…' : 'Continue'}
+            </button>
+            <button
+              type="button"
+              disabled={cancel.isPending || remove.isPending}
+              onClick={() => setPendingAction(null)}
+              className="rounded-md border border-red-300 px-3 py-2 font-medium text-red-800 hover:bg-red-100 disabled:cursor-not-allowed disabled:text-red-300"
+            >
+              Keep appointment
+            </button>
+          </div>
+        </div>
       ) : null}
       {appointments.data?.nextCursor ? (
         <button
@@ -193,4 +256,11 @@ export function AppointmentsClient({ agentId }: { agentId: string }) {
       ) : null}
     </main>
   );
+}
+
+function formatHistoryDate(value: string): string {
+  return new Intl.DateTimeFormat('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(value));
 }

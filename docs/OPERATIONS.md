@@ -26,6 +26,7 @@ Never point integration/e2e/retention at production data.
 ## 3. Verification gates
 
 ```bash
+node scripts/audit-baseline.mjs --gates
 pnpm format:check
 pnpm lint
 pnpm typecheck
@@ -37,6 +38,10 @@ pnpm build
 pnpm exec playwright install chromium   # once
 pnpm test:e2e                           # requires TEST_DATABASE_URL
 ```
+
+`audit:baseline` writes an ignored JSON/Markdown evidence report under `tests/baseline/`. It records
+runtime/tool versions and local gate outcomes without reading or printing credentials. A failed
+Corepack/pnpm check is reported separately from direct local checks.
 
 `pnpm eval` writes `tests/evals/report.json` and `report.md` from deterministic tests only; it is not
 a live-model accuracy claim.
@@ -85,6 +90,8 @@ docker compose -f compose.yml config
 ```
 
 - API image includes workspace packages; web image uses Next standalone output.
+- On `SIGTERM`/`SIGINT`, the API stops accepting new connections, drains active requests for up to
+  20 seconds, then exits with a failure status if a connection remains stuck.
 - The web app proxies `/api/v1/*` through a runtime route handler using `API_INTERNAL_URL`
   (compose sets `http://api:4000`), so the proxy target is not baked into the build.
 - `compose.yml` expects `infra/env/api.env` (copy from `infra/env/api.env.example`; gitignored).
@@ -111,6 +118,7 @@ client IP limits.
 ## 10. Launch blockers (must be closed before public production)
 
 - Real Clerk keys + login smoke, and live provider/model/pricing validation (M07 approval).
+- Deployment requires the reviewed `DEPLOY_KNOWN_HOSTS` repository secret; trust-on-first-use is not supported.
 - Set per-turn cost ceilings and budgets; current public gate only denies zero budgets.
 - Replace placeholder privacy contact and have the operator review the privacy notice.
 - Configure Nginx `trust proxy`, HTTPS, HSTS/CSP review, and verify rate-limit IPs.

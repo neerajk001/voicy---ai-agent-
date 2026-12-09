@@ -1,9 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import type { BookingReceipt, OfferDto } from '@voice/contracts';
+import type { BookingContact, BookingReceipt, OfferDto } from '@voice/contracts';
 import Link from 'next/link';
-import { useCallback, useReducer, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useReducer, useState, type FormEvent } from 'react';
 
 import { BookingOfferCard } from '@/components/booking/booking-offer-card';
 import { MicButton } from '@/components/voice/mic-button';
@@ -31,7 +31,12 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
   const [state, dispatch] = useReducer(voiceReducer, initialVoiceState);
   const [messages, setMessages] = useState<TranscriptMessage[]>([]);
   const [input, setInput] = useState('');
-  const [session, setSession] = useState<{ id: string; expiresAt: string } | null>(null);
+  const [session, setSession] = useState<{
+    id: string;
+    expiresAt: string;
+    maxTurns: number;
+    remainingTurns: number;
+  } | null>(null);
   const [sessionEnded, setSessionEnded] = useState(false);
   const [starting, setStarting] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
@@ -39,6 +44,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
   const [receipt, setReceipt] = useState<BookingReceipt | null>(null);
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
+  const [clockMs, setClockMs] = useState(() => Date.now());
   const agent = useQuery({
     queryKey: ['agent', agentId],
     queryFn: async () => getAgent(await getToken(), agentId),
@@ -61,8 +67,9 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
   );
 
   const finishTurn = useCallback(
-    (transcription: string, reply: string, nextOffer: OfferDto | null) => {
+    (transcription: string, reply: string, nextOffer: OfferDto | null, remainingTurns: number) => {
       addMessages({ role: 'user', text: transcription }, { role: 'assistant', text: reply });
+      setSession((current) => (current ? { ...current, remainingTurns } : current));
       if (nextOffer) {
         setOffer(nextOffer);
         setReceipt(null);
@@ -105,7 +112,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
           crypto.randomUUID(),
           audio.blob,
         );
-        finishTurn(result.transcription, result.reply, result.offer);
+        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
       } catch (error) {
         handleError(error);
       }
@@ -120,7 +127,11 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
   });
 
   const status = state.status;
-  const sessionActive = Boolean(session) && !sessionEnded;
+  const sessionSecondsRemaining = session
+    ? Math.max(0, Math.ceil((new Date(session.expiresAt).getTime() - clockMs) / 1_000))
+    : 0;
+  const sessionExpired = Boolean(session) && sessionSecondsRemaining === 0;
+  const sessionActive = Boolean(session) && !sessionEnded && !sessionExpired;
   const busy = status === 'REQUESTING_MIC' || status === 'RECORDING' || status === 'PROCESSING';
 
   const handleStartSession = useCallback(async () => {
@@ -128,7 +139,12 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
     setSessionError(null);
     try {
       const created = await createPrivateSession(await getToken(), agentId);
-      setSession({ id: created.sessionId, expiresAt: created.expiresAt });
+      setSession({
+        id: created.sessionId,
+        expiresAt: created.expiresAt,
+        maxTurns: created.maxTurns,
+        remainingTurns: created.maxTurns,
+      });
       setSessionEnded(false);
       setMessages([]);
       setOffer(null);
@@ -175,7 +191,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
           crypto.randomUUID(),
           text,
         );
-        finishTurn(result.transcription, result.reply, result.offer);
+        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
       } catch (error) {
         setInput(text);
         handleError(error);
@@ -195,25 +211,36 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
     }
   }, [recorder, sessionActive, status]);
 
-  const handleConfirm = useCallback(async () => {
-    if (!session || !offer) {
+  useEffect(() => {
+    if (!session || sessionEnded || sessionExpired) {
       return;
     }
-    setOfferBusy(true);
-    setOfferError(null);
-    try {
-      const result = await confirmOffer(await getToken(), session.id, offer.id);
-      setReceipt(result);
-      setOffer(null);
-    } catch (error) {
-      setOfferError(error instanceof Error ? error.message : 'Could not confirm this booking.');
-      if (error instanceof OwnerApiError && error.code === 'SESSION_EXPIRED') {
-        setSessionEnded(true);
+    const timer = window.setInterval(() => setClockMs(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, [session, sessionEnded, sessionExpired]);
+
+  const handleConfirm = useCallback(
+    async (contact: BookingContact) => {
+      if (!session || !offer) {
+        return;
       }
-    } finally {
-      setOfferBusy(false);
-    }
-  }, [getToken, offer, session]);
+      setOfferBusy(true);
+      setOfferError(null);
+      try {
+        const result = await confirmOffer(await getToken(), session.id, offer.id, contact);
+        setReceipt(result);
+        setOffer(null);
+      } catch (error) {
+        setOfferError(error instanceof Error ? error.message : 'Could not confirm this booking.');
+        if (error instanceof OwnerApiError && error.code === 'SESSION_EXPIRED') {
+          setSessionEnded(true);
+        }
+      } finally {
+        setOfferBusy(false);
+      }
+    },
+    [getToken, offer, session],
+  );
 
   const handleDecline = useCallback(async () => {
     if (!session || !offer) {
@@ -269,8 +296,8 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
         {!sessionActive ? (
           <div className="space-y-3">
             <p className="text-sm text-neutral-700">
-              {sessionEnded
-                ? 'This test session has ended. Start a new one to continue.'
+              {sessionEnded || sessionExpired
+                ? 'This test session has ended or expired. Start a new one to continue.'
                 : 'Start a test session to consent to AI processing of your typed or recorded input.'}
             </p>
             <button
@@ -288,7 +315,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
               <VoiceStatusIndicator status={status} error={state.error} />
               <span className="text-xs text-neutral-500">
                 {session
-                  ? `Expires ${new Date(session.expiresAt).toISOString().slice(11, 16)} UTC`
+                  ? `${formatCountdown(sessionSecondsRemaining)} remaining · ${session.remainingTurns}/${session.maxTurns} turns left`
                   : null}
               </span>
             </div>
@@ -375,7 +402,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
           timeZone={timeZone}
           busy={offerBusy}
           error={offerError}
-          onConfirm={() => void handleConfirm()}
+          onConfirm={(contact) => void handleConfirm(contact)}
           onDecline={() => void handleDecline()}
         />
       ) : null}
@@ -386,4 +413,10 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
       </section>
     </main>
   );
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `Expires in ${minutes}:${String(seconds).padStart(2, '0')}`;
 }

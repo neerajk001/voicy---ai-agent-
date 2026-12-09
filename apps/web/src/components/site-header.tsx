@@ -22,6 +22,9 @@ export function SiteHeader() {
           <Link href="/privacy" className="text-neutral-600 hover:text-neutral-900">
             Privacy
           </Link>
+          <Link href="/settings" className="text-neutral-600 hover:text-neutral-900">
+            Settings
+          </Link>
         </nav>
         {isClerkConfigured() ? (
           <HeaderAuth />

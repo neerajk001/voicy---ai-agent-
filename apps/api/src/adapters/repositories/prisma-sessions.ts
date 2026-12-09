@@ -40,6 +40,9 @@ const turnSelect = {
   llmMs: true,
   toolMs: true,
   backendMs: true,
+  inputTokens: true,
+  outputTokens: true,
+  estimatedCostMicros: true,
 } satisfies Prisma.TurnSelect;
 
 interface LockedSessionRow {
@@ -104,7 +107,7 @@ export class PrismaSessionsRepository implements SessionsRepository {
         status: true,
         expiresAt: true,
         tokenHash: true,
-        agent: { select: { publicSlug: true, archivedAt: true } },
+        agent: { select: { ownerId: true, publicSlug: true, archivedAt: true } },
       },
     });
     if (!session || !session.tokenHash) {
@@ -113,6 +116,7 @@ export class PrismaSessionsRepository implements SessionsRepository {
     return {
       id: session.id,
       agentId: session.agentId,
+      ownerId: session.agent.ownerId,
       status: session.status,
       expiresAt: session.expiresAt,
       tokenHash: session.tokenHash,
@@ -297,6 +301,9 @@ export class PrismaSessionsRepository implements SessionsRepository {
         llmMs: data.llmMs,
         toolMs: data.toolMs,
         backendMs: data.backendMs,
+        inputTokens: data.inputTokens,
+        outputTokens: data.outputTokens,
+        estimatedCostMicros: data.estimatedCostMicros ?? null,
         finishedAt: now,
       },
     });
@@ -328,6 +335,10 @@ export class PrismaSessionsRepository implements SessionsRepository {
     return session
       ? { status: session.status, expiresAt: session.expiresAt, mode: session.mode }
       : null;
+  }
+
+  async countTurns(sessionId: string): Promise<number> {
+    return this.prisma.turn.count({ where: { sessionId } });
   }
 
   async getRecentSuccessfulTurns(

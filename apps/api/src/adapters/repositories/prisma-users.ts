@@ -34,6 +34,138 @@ export class PrismaUserRepository implements UserRepository {
       });
     }
   }
+
+  async exportOwnerData(ownerId: string): Promise<unknown | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: ownerId },
+      select: {
+        id: true,
+        clerkId: true,
+        createdAt: true,
+        agents: {
+          orderBy: { createdAt: 'asc' },
+          select: {
+            id: true,
+            name: true,
+            draftConfig: true,
+            publicSlug: true,
+            publishedConfig: true,
+            publishedRevision: true,
+            publishedAt: true,
+            archivedAt: true,
+            createdAt: true,
+            updatedAt: true,
+            sessions: {
+              orderBy: { createdAt: 'asc' },
+              select: {
+                id: true,
+                mode: true,
+                configSnapshot: true,
+                configRevision: true,
+                status: true,
+                consentAt: true,
+                noticeVersion: true,
+                expiresAt: true,
+                endedAt: true,
+                createdAt: true,
+                turns: {
+                  orderBy: { startedAt: 'asc' },
+                  select: {
+                    id: true,
+                    clientTurnId: true,
+                    inputHash: true,
+                    inputKind: true,
+                    inputText: true,
+                    replyText: true,
+                    status: true,
+                    errorCode: true,
+                    startedAt: true,
+                    finishedAt: true,
+                    sttMs: true,
+                    llmMs: true,
+                    toolMs: true,
+                    backendMs: true,
+                    inputTokens: true,
+                    outputTokens: true,
+                    estimatedCostMicros: true,
+                    toolExecutions: {
+                      select: {
+                        id: true,
+                        providerCallId: true,
+                        toolName: true,
+                        safeArguments: true,
+                        safeResult: true,
+                        status: true,
+                        durationMs: true,
+                        createdAt: true,
+                      },
+                    },
+                  },
+                },
+                offers: {
+                  select: {
+                    id: true,
+                    customerName: true,
+                    status: true,
+                    expiresAt: true,
+                    createdAt: true,
+                    slot: { select: { startsAt: true, endsAt: true } },
+                  },
+                },
+              },
+            },
+            slots: {
+              orderBy: { startsAt: 'asc' },
+              select: { id: true, startsAt: true, endsAt: true, createdAt: true },
+            },
+            appointments: {
+              orderBy: { createdAt: 'asc' },
+              select: {
+                id: true,
+                customerName: true,
+                customerEmail: true,
+                customerPhone: true,
+                customerTimeZone: true,
+                status: true,
+                createdAt: true,
+                cancelledAt: true,
+                slot: { select: { startsAt: true, endsAt: true } },
+                events: {
+                  orderBy: { createdAt: 'asc' },
+                  select: {
+                    id: true,
+                    type: true,
+                    fromStatus: true,
+                    toStatus: true,
+                    slotId: true,
+                    createdAt: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    return user ? toJsonSafe(user) : null;
+  }
+
+  async deleteOwner(ownerId: string): Promise<boolean> {
+    const result = await this.prisma.user.deleteMany({ where: { id: ownerId } });
+    return result.count === 1;
+  }
+}
+
+function toJsonSafe(value: unknown): unknown {
+  if (typeof value === 'bigint') return value.toString();
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(toJsonSafe);
+  if (typeof value === 'object' && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, entry]) => [key, toJsonSafe(entry)]),
+    );
+  }
+  return value;
 }
 
 function isUniqueViolation(error: unknown): boolean {

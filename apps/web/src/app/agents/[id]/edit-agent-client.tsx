@@ -39,10 +39,15 @@ export function EditAgentClient({ agentId }: { agentId: string }) {
     );
   }
 
-  const initial: AgentFormValues = { name: agent.data.name, config: agent.data.draftConfig };
+  const currentAgent = agent.data;
+  const initial: AgentFormValues = { name: currentAgent.name, config: currentAgent.draftConfig };
 
   async function handleUpdate(values: AgentFormValues) {
-    await updateAgent(await getToken(), agentId, { name: values.name, config: values.config });
+    await updateAgent(await getToken(), agentId, {
+      name: values.name,
+      config: values.config,
+      expectedUpdatedAt: currentAgent.updatedAt,
+    });
     await agent.refetch();
   }
 
@@ -62,18 +67,20 @@ export function EditAgentClient({ agentId }: { agentId: string }) {
             <p className="agent-editor-eyebrow">
               <BrandMark /> Voicy workspace
             </p>
-            <h1>{agent.data.name}</h1>
+            <h1>{currentAgent.name}</h1>
             <p className="agent-editor-lede">
               Shape how your receptionist welcomes visitors, answers questions, and handles the next
               conversation.
             </p>
           </div>
           <div className="agent-editor-status">
-            <span className={agent.data.published ? 'agent-status-dot live' : 'agent-status-dot'} />
+            <span
+              className={currentAgent.published ? 'agent-status-dot live' : 'agent-status-dot'}
+            />
             <div>
-              <strong>{agent.data.published ? 'Published agent' : 'Draft agent'}</strong>
+              <strong>{currentAgent.published ? 'Published agent' : 'Draft agent'}</strong>
               <small>
-                {agent.data.published
+                {currentAgent.published
                   ? 'Your public link is active'
                   : 'Changes are private until you publish'}
               </small>

@@ -36,6 +36,7 @@ jobs:
           cache: pnpm
       - run: PGPASSWORD=voice psql -h localhost -U voice -d postgres -c 'CREATE DATABASE voice_studio_test'
       - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --audit-level high
       - run: pnpm db:generate
       - run: pnpm format:check
       - run: pnpm lint

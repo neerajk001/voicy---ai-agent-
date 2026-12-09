@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { uuidSchema } from './agent.js';
+import { isValidTimeZone, uuidSchema } from './agent.js';
 import { DATE_PATTERN, parseLocalDate } from './time.js';
 
 export const GET_BUSINESS_INFORMATION = 'get_business_information';
@@ -47,7 +47,36 @@ export const proposeAppointmentArgsSchema = z
 export type CheckAvailabilityArgs = z.infer<typeof checkAvailabilityArgsSchema>;
 export type ProposeAppointmentArgs = z.infer<typeof proposeAppointmentArgsSchema>;
 
-export const confirmOfferRequestSchema = z.object({ confirmed: z.literal(true) }).strict();
+const bookingEmailSchema = z.string().trim().min(3).max(254).email();
+const bookingPhoneSchema = z
+  .string()
+  .trim()
+  .min(7)
+  .max(32)
+  .regex(/^\+?[0-9().\-\s]+$/, 'Phone number contains unsupported characters')
+  .refine((value) => (value.match(/\d/g)?.length ?? 0) >= 7, 'Phone number is too short');
+const bookingTimeZoneSchema = z.string().min(1).max(64).refine(isValidTimeZone, {
+  message: 'Invalid IANA timezone',
+});
+
+export const bookingContactSchema = z
+  .object({
+    customerEmail: bookingEmailSchema.optional(),
+    customerPhone: bookingPhoneSchema.optional(),
+    customerTimeZone: bookingTimeZoneSchema.optional(),
+  })
+  .strict();
+
+export type BookingContact = z.infer<typeof bookingContactSchema>;
+
+export const confirmOfferRequestSchema = z
+  .object({
+    confirmed: z.literal(true),
+    customerEmail: bookingEmailSchema.optional(),
+    customerPhone: bookingPhoneSchema.optional(),
+    customerTimeZone: bookingTimeZoneSchema.optional(),
+  })
+  .strict();
 export const declineOfferRequestSchema = z.object({}).strict();
 
 export const createSlotRequestSchema = z
@@ -107,17 +136,34 @@ export interface BookingReceipt {
   startsAt: string;
   endsAt: string;
   customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  customerTimeZone: string | null;
   status: 'CONFIRMED';
   sandbox: boolean;
+  manageToken: string | null;
 }
 
 export interface AppointmentDto {
   id: string;
   slotId: string;
   customerName: string;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  customerTimeZone: string | null;
   status: 'CONFIRMED' | 'CANCELLED';
   startsAt: string;
   endsAt: string;
   createdAt: string;
   cancelledAt: string | null;
+  history: AppointmentHistoryEntry[];
+}
+
+export interface AppointmentHistoryEntry {
+  id: string;
+  type: 'CONFIRMED' | 'CANCELLED' | 'RESCHEDULED';
+  fromStatus: 'CONFIRMED' | 'CANCELLED' | null;
+  toStatus: 'CONFIRMED' | 'CANCELLED';
+  slotId: string | null;
+  createdAt: string;
 }

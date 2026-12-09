@@ -14,6 +14,7 @@
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
     "test:integration": "node scripts/test-integration.mjs",
+    "audit:baseline": "node scripts/audit-baseline.mjs",
     "eval": "node scripts/eval.mjs",
     "test:e2e": "playwright test",
     "format": "prettier --write .",

@@ -42,7 +42,7 @@ Required secrets (3):
 
 Optional repository variables: `DEPLOY_PORT` (default 22), `DEPLOY_PATH` (default `/root/voice-studio`).
 
-`DEPLOY_KNOWN_HOSTS` is intentionally **not** required: the job pins the host key on first contact with `StrictHostKeyChecking=accept-new`, then uses `StrictHostKeyChecking=yes` for the real deploy. This is trust-on-first-use — acceptable for a single controlled VPS, but a determined active MITM at deploy time could inject a key. (`ssh-keyscan` was tried first but returned no host keys against this host.) If the owner wants pinning, add a `DEPLOY_KNOWN_HOSTS` secret and write it to `~/.ssh/known_hosts` instead.
+`DEPLOY_KNOWN_HOSTS` is required. The workflow writes this reviewed `ssh-keyscan` output to `~/.ssh/known_hosts` and uses `StrictHostKeyChecking=yes` for both the preflight and deploy connections. If the secret is missing, deployment stops before connecting; trust-on-first-use is not supported.
 
 The workflow always uses the host-Nginx topology: `compose.yml` plus `compose.shared.yml`, project name `voice-studio`, and web loopback port `3010`. It never accepts a frozen environment snapshot override. Every remote operation is invoked as `docker --context private ...`; before deployment the workflow checks `Docker info` for a rootless security option and aborts if the context is missing or not rootless. This prevents accidental operations against the default daemon that hosts other production applications.
 

@@ -13,6 +13,7 @@ import type { Logger } from 'pino';
 import { healthResponseSchema, type ApiError } from '@voice/contracts';
 
 import { mapErrorToHttp } from './http-errors.js';
+import { HttpError } from './errors.js';
 
 export type ReadinessCheck = () => Promise<boolean>;
 
@@ -23,10 +24,11 @@ export interface CreateAppOptions {
   publicRouter?: Router | null;
   clerkMiddleware?: RequestHandler | null;
   trustProxy?: boolean | number | string;
+  appOrigin?: string;
 }
 
 const REQUEST_ID_HEADER = 'x-request-id';
-const MAX_REQUEST_ID_LENGTH = 128;
+const SAFE_REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export function createApp({
   readiness,
@@ -35,6 +37,7 @@ export function createApp({
   publicRouter,
   clerkMiddleware,
   trustProxy,
+  appOrigin,
 }: CreateAppOptions): Express {
   const app = express();
   app.disable('x-powered-by');
@@ -45,9 +48,17 @@ export function createApp({
 
   app.use((req, res, next) => {
     const incoming = req.header(REQUEST_ID_HEADER)?.trim();
-    const requestId = incoming ? incoming.slice(0, MAX_REQUEST_ID_LENGTH) : randomUUID();
+    const requestId = incoming && SAFE_REQUEST_ID.test(incoming) ? incoming : randomUUID();
     res.locals.requestId = requestId;
     res.setHeader(REQUEST_ID_HEADER, requestId);
+
+    if (isStateChanging(req.method)) {
+      const origin = req.header('origin');
+      if (origin && appOrigin && !sameOrigin(origin, appOrigin)) {
+        next(new HttpError(403, 'CSRF_ORIGIN', 'Request origin is not allowed'));
+        return;
+      }
+    }
 
     const startedAt = process.hrtime.bigint();
     res.on('finish', () => {
@@ -62,6 +73,20 @@ export function createApp({
         'request completed',
       );
     });
+    next();
+  });
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+    );
+    res.setHeader('Permissions-Policy', 'microphone=(self)');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   });
 
@@ -137,4 +162,16 @@ export function createApp({
 function requestIdOf(res: Response): string {
   const requestId: unknown = res.locals.requestId;
   return typeof requestId === 'string' ? requestId : 'unknown';
+}
+
+function isStateChanging(method: string): boolean {
+  return method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+}
+
+function sameOrigin(origin: string, expected: string): boolean {
+  try {
+    return new URL(origin).origin === new URL(expected).origin;
+  } catch {
+    return false;
+  }
 }

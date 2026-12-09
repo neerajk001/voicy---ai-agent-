@@ -37,7 +37,14 @@ export default function PrivacyPage() {
               Assistant replies, session status, timings and tool outcomes used for reliability.
             </li>
             <li>
-              Appointment details you confirm (name and selected time) when booking is enabled.
+              If you confirm a booking: your name, selected appointment time, and the email address
+              or phone number you provide. Your timezone may also be stored to display the time
+              correctly. The business can view these details to manage the appointment.
+            </li>
+            <li>
+              Appointment status and changes, such as cancellation or rescheduling. If appointment
+              email delivery is enabled, the email address may be used for confirmation or reminder
+              messages.
             </li>
             <li>
               Pseudonymised network identifiers for abuse and rate limiting (HMAC, not plaintext
@@ -46,7 +53,7 @@ export default function PrivacyPage() {
           </ul>
           <p>
             Raw audio is not retained by this application. Audio is sent to the configured speech
-            provider for transcription and is discarded after processing.
+            provider for transcription and is discarded by this application after processing.
           </p>
         </section>
 
@@ -65,9 +72,10 @@ export default function PrivacyPage() {
         <section>
           <h2>Retention and deletion</h2>
           <p>
-            Transcripts default to 30 days and bookings to 90 days, controlled by operator
-            configuration and a retention command. A business owner can delete a session and its
-            transcript from the dashboard. Backups may retain deleted rows until rotation. To
+            Transcripts default to 30 days and bookings, including appointment contact details and
+            status history, to 90 days. The operator can configure these periods. A business owner
+            can delete a session and its transcript from the dashboard; this does not immediately
+            delete a separate appointment record. Backups may retain deleted rows until rotation. To
             request deletion, contact the operator at{' '}
             <span className="font-medium">{privacyContact}</span>.
           </p>

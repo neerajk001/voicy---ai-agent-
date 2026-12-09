@@ -18,6 +18,9 @@ OpenAPI file is produced yet.
 | Method | Path | Contract source | Notes |
 |---|---|---|---|
 | GET | `/me` | literal `{data:{id}}` | resolves/creates User by Clerk id |
+| GET | `/me/export` | `ownerExportQuerySchema` | JSON archive by default; `?format=csv` returns transcript/booking CSV; excludes public session token hashes |
+| DELETE | `/me` | `{confirm:"DELETE"}` | cascades tenant application data |
+| GET | `/me/usage` | `analyticsQuerySchema` → `UsageSummary` | default last 30 days; monetary values are decimal strings |
 | GET | `/agents` | `listAgentsQuerySchema` | active only, cursor `(createdAt,id)` |
 | POST | `/agents` | `createAgentRequestSchema` | 201; five-active cap |
 | GET | `/agents/:agentId` | `uuidSchema` | 404 for foreign/archived |
@@ -25,21 +28,30 @@ OpenAPI file is produced yet.
 | DELETE | `/agents/:agentId` | `uuidSchema` | archive + revoke public sessions |
 | POST | `/agents/:agentId/publish` | `PublishResult` | 403 `PUBLIC_DISABLED` in production mock |
 | POST | `/agents/:agentId/unpublish` | 204 | revokes active public sessions |
-| GET | `/agents/:agentId/analytics` | `analyticsQuerySchema` → `AnalyticsMetrics` | ≤90 days |
-| POST | `/agents/:agentId/sessions` | `createPrivateSessionRequestSchema` | private snapshot |
+| GET | `/agents/:agentId/analytics` | `analyticsQuerySchema` → `AnalyticsMetrics` | ≤90 days; includes UTC daily activity points |
+| GET | `/agents/:agentId/analytics/export` | `analyticsQuerySchema` → CSV | no-store aggregate and daily analytics export |
+| POST | `/agents/:agentId/sessions` | `createPrivateSessionRequestSchema` | private snapshot plus configured `maxTurns` |
 | GET | `/agents/:agentId/sessions` | `sessionListQuerySchema` | summaries |
 | GET | `/agents/:agentId/slots` | `slotListQuerySchema` → `SlotDto[]` | agent timezone |
 | POST | `/agents/:agentId/slots` | `createSlotRequestSchema` | 30-min UTC grid |
+| POST | `/agents/:agentId/slots/bulk` | `bulkCreateSlotsRequestSchema` → `BulkSlotResult` | weekly-hours generation, max 1,000 generated slots |
+| DELETE | `/agents/:agentId/slots/bulk` | `bulkDeleteSlotsRequestSchema` → `{deleted,skipped}` | bounded future range; booked/referenced slots are preserved |
 | DELETE | `/agents/:agentId/slots/:slotId` | — | 409 when referenced |
-| GET | `/agents/:agentId/appointments` | `appointmentListQuerySchema` | confirmed/cancelled |
+| GET | `/agents/:agentId/availability-exceptions` | — → `AvailabilityException[]` | future owner-scoped exceptions |
+| POST | `/agents/:agentId/availability-exceptions` | `createAvailabilityExceptionRequestSchema` → `AvailabilityException` | bounded local-date exception |
+| DELETE | `/agents/:agentId/availability-exceptions/:exceptionId` | UUID params | owner-scoped removal |
+| GET | `/agents/:agentId/appointments` | `appointmentListQuerySchema` | confirmed/cancelled with lifecycle `history[]` |
 | POST | `/agents/:agentId/appointments/:id/cancel` | — | idempotent |
 | DELETE | `/agents/:agentId/appointments/:id` | — | cancelled only |
 | POST | `/sessions/:sessionId/turns` | `submitTextTurnRequestSchema` or multipart `audio` + `clientTurnId` | private owner only; 200 `TurnSubmissionResult` |
 | GET | `/sessions/:sessionId` | — | `SessionDetail` |
 | DELETE | `/sessions/:sessionId` | 204 | cascades turns |
 | POST | `/sessions/:sessionId/end` | 204 | idempotent |
-| POST | `/sessions/:sessionId/offers/:offerId/confirm` | `confirmOfferRequestSchema` | private sandbox receipt |
+| POST | `/sessions/:sessionId/offers/:offerId/confirm` | `confirmOfferRequestSchema` | private sandbox receipt; optional validated customer timezone |
 | POST | `/sessions/:sessionId/offers/:offerId/decline` | `declineOfferRequestSchema` | 204 |
+| POST | `/public/appointments/:appointmentId/cancel` | `{token}` | signed expiring token; idempotent |
+| POST | `/public/appointments/:appointmentId/slots` | `publicAppointmentSlotsRequestSchema` | signed token; bounded date range; future slots only |
+| POST | `/public/appointments/:appointmentId/reschedule` | `publicAppointmentRescheduleRequestSchema` | signed token; atomic move to an unbooked slot |
 
 ## Public endpoints
 
@@ -49,6 +61,9 @@ OpenAPI file is produced yet.
 | POST | `/public/agents/:slug/sessions` | `publicSessionStartSchema` → `PublicSessionCreated` | consent + notice version "1" |
 | POST | `/sessions/:sessionId/turns` | scoped Bearer token + text/audio schema | same path as owner, resolved by token |
 | POST | `/sessions/:sessionId/offers/:offerId/confirm` | scoped token + confirm schema | real booking |
+| POST | `/public/appointments/:appointmentId/cancel` | `{token}` | cancels the referenced public appointment |
+| POST | `/public/appointments/:appointmentId/slots` | `{token,from?,to?}` | lists up to 8 available slots for the appointment's agent |
+| POST | `/public/appointments/:appointmentId/reschedule` | `{token,slotId}` | moves the confirmed appointment atomically |
 | POST | `/sessions/:sessionId/offers/:offerId/decline` | scoped token | 204 |
 | POST | `/sessions/:sessionId/end` | scoped token | 204 |
 

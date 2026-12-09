@@ -21,6 +21,9 @@ export interface TurnRecord {
   llmMs: number | null;
   toolMs: number | null;
   backendMs: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  estimatedCostMicros: bigint | null;
 }
 
 export interface SessionOwnedRecord {
@@ -104,6 +107,9 @@ export interface TurnSuccess {
   llmMs: number;
   toolMs: number;
   backendMs: number;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  estimatedCostMicros?: bigint | null;
 }
 
 export interface SuccessfulTurnContext {
@@ -147,6 +153,7 @@ export interface CreatePublicSessionData {
 export interface SessionPublicRecord {
   id: string;
   agentId: string;
+  ownerId: string;
   status: SessionStatusValue;
   expiresAt: Date;
   tokenHash: string;
@@ -175,6 +182,7 @@ export interface SessionsRepository {
     now: Date,
   ): Promise<boolean>;
   getSessionState(sessionId: string): Promise<SessionState | null>;
+  countTurns(sessionId: string): Promise<number>;
   getRecentSuccessfulTurns(sessionId: string, limit: number): Promise<SuccessfulTurnContext[]>;
   listSessions(
     ownerId: string,

@@ -30,6 +30,7 @@ export interface CreateAgentData {
 export interface UpdateAgentData {
   name?: string;
   config?: unknown;
+  expectedUpdatedAt?: Date;
 }
 
 export type ArchiveResult = 'archived' | 'already-archived' | 'missing';
@@ -50,7 +51,11 @@ export interface AgentsRepository {
     now: Date,
   ): Promise<{ publishedRevision: number } | null>;
   unpublish(ownerId: string, agentId: string): Promise<boolean>;
-  updateDraft(ownerId: string, agentId: string, data: UpdateAgentData): Promise<AgentRecord | null>;
+  updateDraft(
+    ownerId: string,
+    agentId: string,
+    data: UpdateAgentData,
+  ): Promise<AgentRecord | 'conflict' | null>;
   archive(ownerId: string, agentId: string): Promise<ArchiveResult>;
 }
 

@@ -12,7 +12,7 @@ export interface RetentionSchedulerOptions {
 export class RetentionScheduler {
   private readonly options: RetentionSchedulerOptions;
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  private activeRun: Promise<RetentionSummary | null> | null = null;
 
   constructor(options: RetentionSchedulerOptions) {
     this.options = options;
@@ -30,14 +30,32 @@ export class RetentionScheduler {
       { intervalMs: this.options.intervalMs },
       'retention scheduler started',
     );
+    void this.runOnce();
   }
 
   async runOnce(): Promise<RetentionSummary | null> {
-    if (this.running) {
+    if (this.activeRun) {
       this.options.logger.warn('retention run skipped; previous run still active');
       return null;
     }
-    this.running = true;
+    const activeRun = this.runBatch();
+    this.activeRun = activeRun;
+    try {
+      return await activeRun;
+    } finally {
+      if (this.activeRun === activeRun) this.activeRun = null;
+    }
+  }
+
+  async stop(): Promise<void> {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+    await this.activeRun;
+  }
+
+  private async runBatch(): Promise<RetentionSummary | null> {
     try {
       const summary = await this.options.service.run({ dryRun: false });
       this.options.logger.info(summary, 'retention run completed');
@@ -49,15 +67,6 @@ export class RetentionScheduler {
         'retention run failed',
       );
       return null;
-    } finally {
-      this.running = false;
-    }
-  }
-
-  stop(): void {
-    if (this.timer) {
-      clearInterval(this.timer);
-      this.timer = null;
     }
   }
 }

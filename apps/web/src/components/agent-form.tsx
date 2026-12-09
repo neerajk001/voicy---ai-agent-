@@ -45,6 +45,7 @@ export function AgentForm({
   const [selectedTemplate, setSelectedTemplate] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [archivePrompt, setArchivePrompt] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState(() => formSnapshot(initialValues));
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   const { voices } = useSpeech(voicePreference);
@@ -542,8 +543,25 @@ export function AgentForm({
           <button
             type="button"
             disabled={busy}
-            onClick={() => {
-              if (window.confirm('Archive this agent? It will stop accepting new sessions.')) {
+            onClick={() => setArchivePrompt(true)}
+            className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:cursor-not-allowed"
+          >
+            Archive agent
+          </button>
+        ) : null}
+      </div>
+      {onArchive && archivePrompt ? (
+        <div
+          role="alertdialog"
+          aria-label="Confirm agent archive"
+          className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-900"
+        >
+          <p>Archive this agent? It will stop accepting new public sessions.</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
                 setBusy(true);
                 void onArchive()
                   .catch((archiveError: unknown) => {
@@ -553,15 +571,26 @@ export function AgentForm({
                         : 'Could not archive the agent.',
                     );
                   })
-                  .finally(() => setBusy(false));
-              }
-            }}
-            className="rounded-md border border-red-300 px-4 py-2 text-sm text-red-700 hover:bg-red-50 disabled:cursor-not-allowed"
-          >
-            Archive agent
-          </button>
-        ) : null}
-      </div>
+                  .finally(() => {
+                    setBusy(false);
+                    setArchivePrompt(false);
+                  });
+              }}
+              className="rounded-md bg-red-700 px-3 py-2 font-medium text-white hover:bg-red-800 disabled:cursor-not-allowed disabled:bg-red-300"
+            >
+              {busy ? 'Archiving…' : 'Yes, archive'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setArchivePrompt(false)}
+              className="rounded-md border border-red-300 px-3 py-2 font-medium text-red-800 hover:bg-red-100 disabled:cursor-not-allowed"
+            >
+              Keep agent
+            </button>
+          </div>
+        </div>
+      ) : null}
     </form>
   );
 }

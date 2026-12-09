@@ -27,6 +27,7 @@ describe('loadConfig', () => {
     expect(config.maxTurnsPerSession).toBe(20);
     expect(config.turnLeaseMs).toBe(45_000);
     expect(config.privateOwnerTurnsPerDay).toBe(100);
+    expect(config.publicAppointmentActionsPer10Min).toBe(20);
     expect(config.clerkSecretKey).toBeUndefined();
   });
 
@@ -117,7 +118,9 @@ describe('loadConfig', () => {
       STT_PROVIDER: 'mock',
       OPENAI_API_KEY: 'sk-test',
       OPENAI_MODEL: 'test-model',
+      NEXT_PUBLIC_PRIVACY_CONTACT: 'privacy@example.com',
       RATE_LIMIT_HMAC_SECRET: 'x'.repeat(32),
+      RETENTION_SCHEDULER_ENABLED: 'true',
     };
 
     expect(() => loadConfig(base)).toThrow(/DAILY_BUDGET_USD_MICROS/);
@@ -126,11 +129,56 @@ describe('loadConfig', () => {
       ...base,
       DAILY_BUDGET_USD_MICROS: '1000000',
       MONTHLY_BUDGET_USD_MICROS: '10000000',
+      PUBLIC_OWNER_DAILY_BUDGET_USD_MICROS: '1000000',
+      PUBLIC_OWNER_MONTHLY_BUDGET_USD_MICROS: '10000000',
       LLM_INPUT_USD_MICROS_PER_MILLION: '1000',
       LLM_OUTPUT_USD_MICROS_PER_MILLION: '4000',
+      EMAIL_DELIVERY_MODE: 'smtp',
     });
     expect(configured.dailyBudgetUsdMicros).toBe(1_000_000);
     expect(configured.llmOutputUsdMicrosPerMillion).toBe(4_000);
+  });
+
+  it('fails closed when public production has no live email provider', () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        PUBLIC_ENABLED: 'true',
+        AI_MODE: 'live',
+        ALLOW_LIVE_AI: 'true',
+        STT_PROVIDER: 'mock',
+        OPENAI_API_KEY: 'sk-test',
+        OPENAI_MODEL: 'test-model',
+        NEXT_PUBLIC_PRIVACY_CONTACT: 'privacy@example.com',
+        RATE_LIMIT_HMAC_SECRET: 'x'.repeat(32),
+        RETENTION_SCHEDULER_ENABLED: 'true',
+        EMAIL_DELIVERY_MODE: 'disabled',
+      }),
+    ).toThrow(/EMAIL_DELIVERY_MODE/);
+  });
+
+  it('fails closed when public production has no real privacy contact', () => {
+    expect(() =>
+      loadConfig({
+        NODE_ENV: 'production',
+        PUBLIC_ENABLED: 'true',
+        AI_MODE: 'live',
+        ALLOW_LIVE_AI: 'true',
+        STT_PROVIDER: 'mock',
+        OPENAI_API_KEY: 'sk-test',
+        OPENAI_MODEL: 'test-model',
+        NEXT_PUBLIC_PRIVACY_CONTACT: 'the Voicy operator',
+        RATE_LIMIT_HMAC_SECRET: 'x'.repeat(32),
+        RETENTION_SCHEDULER_ENABLED: 'true',
+        DAILY_BUDGET_USD_MICROS: '1000000',
+        MONTHLY_BUDGET_USD_MICROS: '10000000',
+        PUBLIC_OWNER_DAILY_BUDGET_USD_MICROS: '1000000',
+        PUBLIC_OWNER_MONTHLY_BUDGET_USD_MICROS: '10000000',
+        LLM_INPUT_USD_MICROS_PER_MILLION: '1000',
+        LLM_OUTPUT_USD_MICROS_PER_MILLION: '4000',
+        EMAIL_DELIVERY_MODE: 'smtp',
+      }),
+    ).toThrow(/NEXT_PUBLIC_PRIVACY_CONTACT/);
   });
 
   it('parses TRUST_PROXY hop counts and CIDR lists but rejects true', () => {

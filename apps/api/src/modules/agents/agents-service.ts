@@ -16,13 +16,14 @@ import type {
 } from '../../adapters/repositories/agents.js';
 import { encodeAgentCursor, decodeAgentCursor } from '../../adapters/repositories/agents.js';
 import type { SessionsRepository } from '../../adapters/repositories/sessions.js';
-import { invalidInput, notFound } from '../../errors.js';
+import { HttpError, invalidInput, notFound } from '../../errors.js';
 
 export interface AgentsServiceOptions {
   agents: AgentsRepository;
   sessions: SessionsRepository;
   maxAgentsPerOwner: number;
   sessionTtlSeconds: number;
+  maxTurnsPerSession: number;
   now?: () => Date;
 }
 
@@ -31,6 +32,7 @@ export class AgentsService {
   private readonly sessions: SessionsRepository;
   private readonly maxAgentsPerOwner: number;
   private readonly sessionTtlSeconds: number;
+  private readonly maxTurnsPerSession: number;
   private readonly now: () => Date;
 
   constructor(options: AgentsServiceOptions) {
@@ -38,6 +40,7 @@ export class AgentsService {
     this.sessions = options.sessions;
     this.maxAgentsPerOwner = options.maxAgentsPerOwner;
     this.sessionTtlSeconds = options.sessionTtlSeconds;
+    this.maxTurnsPerSession = options.maxTurnsPerSession;
     this.now = options.now ?? (() => new Date());
   }
 
@@ -78,7 +81,15 @@ export class AgentsService {
     const record = await this.agents.updateDraft(ownerId, agentId, {
       name: input.name,
       config: input.config,
+      expectedUpdatedAt: input.expectedUpdatedAt ? new Date(input.expectedUpdatedAt) : undefined,
     });
+    if (record === 'conflict') {
+      throw new HttpError(
+        409,
+        'AGENT_CONFLICT',
+        'This agent changed in another tab. Reload it before saving your changes.',
+      );
+    }
     if (!record) {
       throw notFound('Agent not found');
     }
@@ -113,6 +124,7 @@ export class AgentsService {
       sessionId: session.id,
       expiresAt: session.expiresAt.toISOString(),
       status: 'ACTIVE',
+      maxTurns: this.maxTurnsPerSession,
     };
   }
 

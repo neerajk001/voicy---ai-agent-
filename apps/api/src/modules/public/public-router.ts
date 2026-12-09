@@ -5,6 +5,9 @@ import { z, type ZodType } from 'zod';
 import {
   confirmOfferRequestSchema,
   declineOfferRequestSchema,
+  publicAppointmentParamsSchema,
+  publicAppointmentRescheduleRequestSchema,
+  publicAppointmentSlotsRequestSchema,
   publicSessionParamsSchema,
   publicSessionStartSchema,
   publicSlugParamsSchema,
@@ -26,6 +29,7 @@ export interface PublicRouterOptions {
 
 const clientTurnIdBodySchema = z.object({ clientTurnId: uuidSchema }).strict();
 const offerParamsSchema = z.object({ sessionId: uuidSchema, offerId: uuidSchema });
+const cancelAppointmentRequestSchema = z.object({ token: z.string().min(32).max(512) }).strict();
 
 export function createPublicRouter(options: PublicRouterOptions): Router {
   const router = Router();
@@ -55,7 +59,54 @@ export function createPublicRouter(options: PublicRouterOptions): Router {
     const { slug } = parseInput(publicSlugParamsSchema, req.params);
     parseInput(publicSessionStartSchema, req.body);
     const session = await options.public.startSession(slug, options.public.clientIp(req));
+    res.setHeader('Cache-Control', 'no-store');
     res.status(201).json({ data: session });
+  });
+
+  router.post('/public/appointments/:appointmentId/cancel', async (req, res) => {
+    const { appointmentId } = parseInput(publicAppointmentParamsSchema, req.params);
+    const { token } = parseInput(cancelAppointmentRequestSchema, req.body);
+    const appointment = await options.public.cancelAppointment(
+      appointmentId,
+      token,
+      options.public.clientIp(req),
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ data: appointment });
+  });
+
+  router.post('/public/appointments/:appointmentId/slots', async (req, res) => {
+    const { appointmentId } = parseInput(publicAppointmentParamsSchema, req.params);
+    const input = parseInput(publicAppointmentSlotsRequestSchema, req.body);
+    const fromDate = input.from ?? utcDateString(new Date());
+    const toDate = input.to ?? addUtcDays(fromDate, 7);
+    const from = new Date(`${fromDate}T00:00:00.000Z`);
+    const to = new Date(`${addUtcDays(toDate, 1)}T00:00:00.000Z`);
+    if (to.getTime() <= from.getTime() || to.getTime() - from.getTime() > 90 * 86_400_000) {
+      throw invalidInput('Reschedule range must be between 1 and 90 days');
+    }
+    const slots = await options.public.appointmentSlots(
+      appointmentId,
+      input.token,
+      from,
+      to,
+      options.public.clientIp(req),
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ data: slots });
+  });
+
+  router.post('/public/appointments/:appointmentId/reschedule', async (req, res) => {
+    const { appointmentId } = parseInput(publicAppointmentParamsSchema, req.params);
+    const input = parseInput(publicAppointmentRescheduleRequestSchema, req.body);
+    const appointment = await options.public.rescheduleAppointment(
+      appointmentId,
+      input.token,
+      input.slotId,
+      options.public.clientIp(req),
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).json({ data: appointment });
   });
 
   router.post(
@@ -95,8 +146,9 @@ export function createPublicRouter(options: PublicRouterOptions): Router {
   router.post('/sessions/:sessionId/offers/:offerId/confirm', auth, gate, async (req, res) => {
     const session = requirePublicSession(req);
     const { offerId } = parseInput(offerParamsSchema, req.params);
-    parseInput(confirmOfferRequestSchema, req.body);
-    const receipt = await options.public.confirmOffer(session, offerId);
+    const input = parseInput(confirmOfferRequestSchema, req.body);
+    const receipt = await options.public.confirmOffer(session, offerId, input);
+    res.setHeader('Cache-Control', 'no-store');
     res.status(200).json({ data: receipt });
   });
 
@@ -123,4 +175,16 @@ function parseInput<T>(schema: ZodType<T>, value: unknown): T {
     throw invalidInput();
   }
   return result.data;
+}
+
+function utcDateString(date: Date): string {
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(
+    date.getUTCDate(),
+  ).padStart(2, '0')}`;
+}
+
+function addUtcDays(value: string, days: number): string {
+  const date = new Date(`${value}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return utcDateString(date);
 }

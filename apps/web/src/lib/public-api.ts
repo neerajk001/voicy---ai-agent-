@@ -1,7 +1,10 @@
 import type {
+  AppointmentDto,
+  BookingContact,
   BookingReceipt,
   PublicAgentDisplay,
   PublicSessionCreated,
+  SlotDto,
   TurnSubmissionResult,
 } from '@voice/contracts';
 
@@ -93,11 +96,12 @@ export function confirmPublicOffer(
   token: string,
   sessionId: string,
   offerId: string,
+  contact: BookingContact,
 ): Promise<BookingReceipt> {
   return fetch(`/api/v1/sessions/${sessionId}/offers/${offerId}/confirm`, {
     method: 'POST',
     headers: auth(token, { 'content-type': 'application/json' }),
-    body: JSON.stringify({ confirmed: true }),
+    body: JSON.stringify({ confirmed: true, ...contact }),
   }).then((response) => parseResponse<BookingReceipt>(response));
 }
 
@@ -111,6 +115,42 @@ export function declinePublicOffer(
     headers: auth(token, { 'content-type': 'application/json' }),
     body: JSON.stringify({}),
   }).then((response) => parseResponse<void>(response));
+}
+
+export function cancelPublicAppointment(
+  appointmentId: string,
+  token: string,
+): Promise<AppointmentDto> {
+  return fetch(`/api/v1/public/appointments/${appointmentId}/cancel`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token }),
+  }).then((response) => parseResponse<AppointmentDto>(response));
+}
+
+export function listPublicAppointmentSlots(
+  appointmentId: string,
+  token: string,
+  from?: string,
+  to?: string,
+): Promise<SlotDto[]> {
+  return fetch(`/api/v1/public/appointments/${appointmentId}/slots`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token, ...(from ? { from } : {}), ...(to ? { to } : {}) }),
+  }).then((response) => parseResponse<SlotDto[]>(response));
+}
+
+export function reschedulePublicAppointment(
+  appointmentId: string,
+  token: string,
+  slotId: string,
+): Promise<AppointmentDto> {
+  return fetch(`/api/v1/public/appointments/${appointmentId}/reschedule`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ token, slotId }),
+  }).then((response) => parseResponse<AppointmentDto>(response));
 }
 
 export function endPublicSession(token: string, sessionId: string): Promise<void> {

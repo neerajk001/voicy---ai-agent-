@@ -115,6 +115,7 @@ export class SessionsService {
     reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date; limit: number }>,
     clientTurnId: string,
     input: SessionTurnInput,
+    onProviderCall?: (provider: 'stt' | 'llm') => void,
   ): Promise<TurnSubmissionResult> {
     return this.submitWith(
       { publicTokenHash },
@@ -123,6 +124,7 @@ export class SessionsService {
       input,
       reservations,
       this.now(),
+      onProviderCall,
     );
   }
 
@@ -133,6 +135,7 @@ export class SessionsService {
     input: SessionTurnInput,
     reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date; limit: number }>,
     now: Date,
+    onProviderCall?: (provider: 'stt' | 'llm') => void,
   ): Promise<TurnSubmissionResult> {
     const inputHash = hashInput(input);
 
@@ -175,6 +178,7 @@ export class SessionsService {
           begin.session.configSnapshot,
           input,
           now,
+          onProviderCall,
         );
     }
   }
@@ -231,6 +235,7 @@ export class SessionsService {
     }
     const state = await this.sessions.getSessionState(turn.sessionId);
     const offer = await this.bookings.getTurnOffer(turn.id, now);
+    const turnCount = await this.sessions.countTurns(turn.sessionId);
     return {
       turnId: turn.id,
       clientTurnId: turn.clientTurnId,
@@ -238,7 +243,9 @@ export class SessionsService {
       reply: turn.replyText ?? '',
       offer: offer ? offerToDto(offer, state?.mode === 'PRIVATE') : null,
       metrics: metricsOf(turn),
+      cached: true,
       sessionStatus: effectiveStatus(state, now) ?? 'EXPIRED',
+      remainingTurns: Math.max(0, this.maxTurnsPerSession - turnCount),
     };
   }
 
@@ -248,6 +255,7 @@ export class SessionsService {
     snapshot: unknown,
     input: SessionTurnInput,
     startedNow: Date,
+    onProviderCall?: (provider: 'stt' | 'llm') => void,
   ): Promise<TurnSubmissionResult> {
     const config = agentConfigSchema.parse(snapshot);
     const instructions = buildSessionInstructions(config, startedNow);
@@ -295,6 +303,7 @@ export class SessionsService {
           instructions,
           maxHistoryTurns: this.maxHistoryTurns,
           maxOutputTokens: this.maxModelOutputTokens,
+          onProviderCall,
           tools: {
             definitions: tools.definitions,
             execute: (call, signal) => tools.execute(call, signal),
@@ -340,6 +349,8 @@ export class SessionsService {
         llmMs: result.metrics.llmMs,
         toolMs: result.metrics.toolMs,
         backendMs: result.metrics.backendMs,
+        inputTokens: result.usage?.inputTokens ?? null,
+        outputTokens: result.usage?.outputTokens ?? null,
       },
       finishedAt,
     );
@@ -349,6 +360,7 @@ export class SessionsService {
     }
 
     const offer = tools.getLatestOffer();
+    const turnCount = await this.sessions.countTurns(turn.sessionId);
     return {
       turnId: turn.id,
       clientTurnId: turn.clientTurnId,
@@ -356,7 +368,10 @@ export class SessionsService {
       reply: result.reply,
       offer: offer ? offerToDto(offer, session.mode === 'PRIVATE') : null,
       metrics: result.metrics,
+      usage: result.usage,
+      cached: false,
       sessionStatus: 'ACTIVE',
+      remainingTurns: Math.max(0, this.maxTurnsPerSession - turnCount),
     };
   }
 

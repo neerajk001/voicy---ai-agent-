@@ -1,5 +1,7 @@
 export type ProviderMode = 'mock' | 'live';
 
+export const DEFAULT_MAX_LLM_CALLS_PER_TURN = 4;
+
 export interface AudioInput {
   bytes: Uint8Array;
   mime: string;
@@ -82,6 +84,7 @@ export interface TurnResult {
   inputKind: 'text' | 'audio';
   mode: TurnMode;
   metrics: TurnMetrics;
+  usage?: ModelUsage;
 }
 
 export interface ToolExecutor {
@@ -98,6 +101,7 @@ export interface OrchestratorDeps {
   tools?: ToolExecutor;
   maxToolCalls?: number;
   maxLlmCalls?: number;
+  onProviderCall?: (provider: 'stt' | 'llm') => void;
 }
 
 export interface TurnRequest {

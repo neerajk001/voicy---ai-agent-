@@ -42,6 +42,7 @@ const envSchema = z
     AUTH_MODE: z.enum(['clerk', 'test']).default('clerk'),
     CLERK_SECRET_KEY: optionalString,
     CLERK_PUBLISHABLE_KEY: optionalString,
+    NEXT_PUBLIC_PRIVACY_CONTACT: optionalString,
     AI_MODE: z.enum(['mock', 'live']).default('mock'),
     ALLOW_LIVE_AI: booleanFlag,
     PUBLIC_ENABLED: booleanFlag,
@@ -64,6 +65,9 @@ const envSchema = z
     PUBLIC_IP_STARTS_PER_10MIN: z.coerce.number().int().min(1).max(100).default(5),
     PUBLIC_IP_TURNS_PER_DAY: z.coerce.number().int().min(1).max(1_000).default(20),
     PUBLIC_AGENT_TURNS_PER_DAY: z.coerce.number().int().min(1).max(10_000).default(100),
+    PUBLIC_OWNER_TURNS_PER_DAY: z.coerce.number().int().min(1).max(100_000).default(500),
+    PUBLIC_BOOKING_CONFIRMS_PER_DAY: z.coerce.number().int().min(1).max(10_000).default(20),
+    PUBLIC_APPOINTMENT_ACTIONS_PER_10MIN: z.coerce.number().int().min(1).max(1_000).default(20),
     GLOBAL_TURNS_PER_DAY: z.coerce.number().int().min(1).max(100_000).default(300),
     RATE_LIMIT_HMAC_SECRET: optionalString,
     TRUST_PROXY: optionalString,
@@ -75,9 +79,13 @@ const envSchema = z
     MAX_MODEL_INPUT_TOKENS: z.coerce.number().int().min(1).max(1_000_000).default(8_000),
     DAILY_BUDGET_USD_MICROS: z.coerce.number().int().nonnegative().default(0),
     MONTHLY_BUDGET_USD_MICROS: z.coerce.number().int().nonnegative().default(0),
+    PUBLIC_OWNER_DAILY_BUDGET_USD_MICROS: z.coerce.number().int().nonnegative().default(0),
+    PUBLIC_OWNER_MONTHLY_BUDGET_USD_MICROS: z.coerce.number().int().nonnegative().default(0),
     LLM_INPUT_USD_MICROS_PER_MILLION: z.coerce.number().int().nonnegative().default(0),
     LLM_OUTPUT_USD_MICROS_PER_MILLION: z.coerce.number().int().nonnegative().default(0),
     STT_USD_MICROS_PER_MINUTE: z.coerce.number().int().nonnegative().default(0),
+    EMAIL_DELIVERY_MODE: z.enum(['disabled', 'mock', 'smtp']).default('disabled'),
+    NOTIFICATION_INTERVAL_SECONDS: z.coerce.number().int().min(10).max(3_600).default(30),
   })
   .superRefine((env, ctx) => {
     if (env.NODE_ENV === 'production' && env.AUTH_MODE === 'test') {
@@ -130,6 +138,17 @@ const envSchema = z
       });
     }
     if (env.NODE_ENV === 'production' && env.PUBLIC_ENABLED) {
+      const contact = env.NEXT_PUBLIC_PRIVACY_CONTACT?.trim() ?? '';
+      const validContact =
+        z.string().email().safeParse(contact).success ||
+        (z.string().url().safeParse(contact).success && contact.startsWith('https://'));
+      if (!validContact) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['NEXT_PUBLIC_PRIVACY_CONTACT'],
+          message: 'public production access requires a real privacy contact email or HTTPS URL',
+        });
+      }
       const secret = env.RATE_LIMIT_HMAC_SECRET ?? '';
       if (secret.length < 32) {
         ctx.addIssue({
@@ -147,6 +166,16 @@ const envSchema = z
           message: 'live public access requires positive daily and monthly budgets',
         });
       }
+      if (
+        env.PUBLIC_OWNER_DAILY_BUDGET_USD_MICROS <= 0 ||
+        env.PUBLIC_OWNER_MONTHLY_BUDGET_USD_MICROS <= 0
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['PUBLIC_OWNER_DAILY_BUDGET_USD_MICROS'],
+          message: 'live public access requires positive per-owner budgets',
+        });
+      }
       if (env.LLM_INPUT_USD_MICROS_PER_MILLION <= 0 || env.LLM_OUTPUT_USD_MICROS_PER_MILLION <= 0) {
         ctx.addIssue({
           code: 'custom',
@@ -154,6 +183,21 @@ const envSchema = z
           message: 'live public access requires explicit LLM input and output pricing',
         });
       }
+    }
+    if (env.NODE_ENV === 'production' && !env.RETENTION_SCHEDULER_ENABLED) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RETENTION_SCHEDULER_ENABLED'],
+        message: 'production requires the retention scheduler to be enabled',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.PUBLIC_ENABLED && env.EMAIL_DELIVERY_MODE !== 'smtp') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['EMAIL_DELIVERY_MODE'],
+        message:
+          'public production access requires the reviewed live SMTP provider; disabled/mock are local-only',
+      });
     }
     if (env.TRUST_PROXY?.trim().toLowerCase() === 'true') {
       ctx.addIssue({
@@ -201,6 +245,9 @@ const envSchema = z
     publicIpStartsPer10Min: env.PUBLIC_IP_STARTS_PER_10MIN,
     publicIpTurnsPerDay: env.PUBLIC_IP_TURNS_PER_DAY,
     publicAgentTurnsPerDay: env.PUBLIC_AGENT_TURNS_PER_DAY,
+    publicOwnerTurnsPerDay: env.PUBLIC_OWNER_TURNS_PER_DAY,
+    publicBookingConfirmsPerDay: env.PUBLIC_BOOKING_CONFIRMS_PER_DAY,
+    publicAppointmentActionsPer10Min: env.PUBLIC_APPOINTMENT_ACTIONS_PER_10MIN,
     globalTurnsPerDay: env.GLOBAL_TURNS_PER_DAY,
     rateLimitHmacSecret: env.RATE_LIMIT_HMAC_SECRET,
     trustProxy: parseTrustProxy(env.TRUST_PROXY),
@@ -212,9 +259,13 @@ const envSchema = z
     maxModelInputTokens: env.MAX_MODEL_INPUT_TOKENS,
     dailyBudgetUsdMicros: env.DAILY_BUDGET_USD_MICROS,
     monthlyBudgetUsdMicros: env.MONTHLY_BUDGET_USD_MICROS,
+    publicOwnerDailyBudgetUsdMicros: env.PUBLIC_OWNER_DAILY_BUDGET_USD_MICROS,
+    publicOwnerMonthlyBudgetUsdMicros: env.PUBLIC_OWNER_MONTHLY_BUDGET_USD_MICROS,
     llmInputUsdMicrosPerMillion: env.LLM_INPUT_USD_MICROS_PER_MILLION,
     llmOutputUsdMicrosPerMillion: env.LLM_OUTPUT_USD_MICROS_PER_MILLION,
     sttUsdMicrosPerMinute: env.STT_USD_MICROS_PER_MINUTE,
+    emailDeliveryMode: env.EMAIL_DELIVERY_MODE,
+    notificationIntervalSeconds: env.NOTIFICATION_INTERVAL_SECONDS,
   }));
 
 export type AppConfig = z.infer<typeof envSchema>;

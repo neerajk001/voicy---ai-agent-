@@ -2,15 +2,21 @@ import type {
   AgentDetail,
   AgentSummary,
   AnalyticsMetrics,
+  AvailabilityException,
   AppointmentDto,
+  BookingContact,
   BookingReceipt,
   PublishResult,
+  PrivateSessionCreated,
   CreateAgentRequest,
+  CreateAvailabilityExceptionRequest,
+  BulkSlotResult,
   OfferDto,
   SessionDetail,
   SessionSummary,
   SlotDto,
   TurnSubmissionResult,
+  UsageSummary,
   UpdateAgentRequest,
 } from '@voice/contracts';
 
@@ -126,8 +132,8 @@ export function archiveAgent(token: string | null, agentId: string): Promise<voi
 export function createPrivateSession(
   token: string | null,
   agentId: string,
-): Promise<{ sessionId: string; expiresAt: string; status: 'ACTIVE' }> {
-  return ownerFetch(token, `/agents/${agentId}/sessions`, {
+): Promise<PrivateSessionCreated> {
+  return ownerFetch<PrivateSessionCreated>(token, `/agents/${agentId}/sessions`, {
     method: 'POST',
     body: JSON.stringify({ consent: true }),
   });
@@ -211,6 +217,58 @@ export function createSlot(
   });
 }
 
+export function createSlots(
+  token: string | null,
+  agentId: string,
+  from: string,
+  to: string,
+): Promise<BulkSlotResult> {
+  return ownerFetch<BulkSlotResult>(token, `/agents/${agentId}/slots/bulk`, {
+    method: 'POST',
+    body: JSON.stringify({ from, to }),
+  });
+}
+
+export function deleteSlots(
+  token: string | null,
+  agentId: string,
+  from: string,
+  to: string,
+): Promise<{ deleted: number; skipped: number }> {
+  return ownerFetch<{ deleted: number; skipped: number }>(token, `/agents/${agentId}/slots/bulk`, {
+    method: 'DELETE',
+    body: JSON.stringify({ from, to }),
+  });
+}
+
+export function listAvailabilityExceptions(
+  token: string | null,
+  agentId: string,
+): Promise<AvailabilityException[]> {
+  return ownerFetch<AvailabilityException[]>(token, `/agents/${agentId}/availability-exceptions`);
+}
+
+export function createAvailabilityException(
+  token: string | null,
+  agentId: string,
+  input: CreateAvailabilityExceptionRequest,
+): Promise<AvailabilityException> {
+  return ownerFetch<AvailabilityException>(token, `/agents/${agentId}/availability-exceptions`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteAvailabilityException(
+  token: string | null,
+  agentId: string,
+  exceptionId: string,
+): Promise<void> {
+  return ownerFetch<void>(token, `/agents/${agentId}/availability-exceptions/${exceptionId}`, {
+    method: 'DELETE',
+  });
+}
+
 export function deleteSlot(token: string | null, agentId: string, slotId: string): Promise<void> {
   return ownerFetch<void>(token, `/agents/${agentId}/slots/${slotId}`, { method: 'DELETE' });
 }
@@ -254,10 +312,11 @@ export function confirmOffer(
   token: string | null,
   sessionId: string,
   offerId: string,
+  contact: BookingContact = {},
 ): Promise<BookingReceipt> {
   return ownerFetch<BookingReceipt>(token, `/sessions/${sessionId}/offers/${offerId}/confirm`, {
     method: 'POST',
-    body: JSON.stringify({ confirmed: true }),
+    body: JSON.stringify({ confirmed: true, ...contact }),
   });
 }
 
@@ -297,4 +356,56 @@ export function getAnalytics(
   }
   const query = params.size > 0 ? `?${params.toString()}` : '';
   return ownerFetch<AnalyticsMetrics>(token, `/agents/${agentId}/analytics${query}`);
+}
+
+export async function exportAnalyticsCsv(
+  token: string | null,
+  agentId: string,
+  from?: string,
+  to?: string,
+): Promise<Blob> {
+  const params = new URLSearchParams();
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  const query = params.size > 0 ? `?${params.toString()}` : '';
+  const response = await fetch(`/api/v1/agents/${agentId}/analytics/export${query}`, {
+    headers: authHeaders(token),
+  });
+  if (!response.ok) {
+    await parseResponse<never>(response);
+  }
+  return response.blob();
+}
+
+export function exportOwnerData(token: string | null): Promise<unknown> {
+  return ownerFetch<unknown>(token, '/me/export');
+}
+
+export async function exportOwnerDataCsv(token: string | null): Promise<Blob> {
+  const response = await fetch('/api/v1/me/export?format=csv', {
+    headers: authHeaders(token),
+  });
+  if (!response.ok) {
+    await parseResponse<never>(response);
+  }
+  return response.blob();
+}
+
+export function getUsageSummary(
+  token: string | null,
+  from?: string,
+  to?: string,
+): Promise<UsageSummary> {
+  const params = new URLSearchParams();
+  if (from) params.set('from', from);
+  if (to) params.set('to', to);
+  const query = params.size > 0 ? `?${params.toString()}` : '';
+  return ownerFetch<UsageSummary>(token, `/me/usage${query}`);
+}
+
+export function deleteOwnerData(token: string | null): Promise<void> {
+  return ownerFetch<void>(token, '/me', {
+    method: 'DELETE',
+    body: JSON.stringify({ confirm: 'DELETE' }),
+  });
 }
