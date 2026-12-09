@@ -1065,3 +1065,14 @@ Checks:
 - Unit, integration and E2E tests were not run in this remediation pass.
 
 Known gaps / next: push the remediation branch and confirm GitHub CI; production deployment remains gated on a successful `main` CI run and the owner-approved deployment configuration described in M07.
+
+## Remediation R43 — align live usage integration expectation (2026-12-09)
+
+Changed:
+- Updated the successful mock-backed live-turn integration assertion to expect the full 5,024-micro reservation when provider usage metadata is absent. This matches the conservative fallback implemented in R40/R41; the prior 1,256 expectation counted only one of the four maximum model calls.
+
+Checks:
+- GitHub CI run #22 exposed the stale assertion after the dependency audit passed.
+- Local PostgreSQL integration tests were not run because `TEST_DATABASE_URL` is not configured in this workspace.
+
+Known gaps / next: push this assertion correction and confirm the full GitHub CI run; deployment remains gated on `main` CI and the owner-approved M07 deployment setup.
