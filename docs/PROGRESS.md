@@ -1051,3 +1051,17 @@ Checks:
 - Focused public cost and usage reservation tests → 5 passed, including ambiguous provider failure settlement.
 - Targeted Prettier, ESLint and `git diff --check` → success (Git emitted only line-ending notices).
 - Provider-backed integration and live cost reconciliation remain unverified without the isolated database and owner-approved provider credentials.
+
+## Remediation R42 — clear CI dependency audit gate (2026-12-09)
+
+Changed:
+- Added pnpm overrides for patched `cross-spawn` 7.1.1, `minimatch` 11.0.10, `deepmerge-ts` 8.0.0 and `effect` 3.22.1, addressing six audit findings across ESLint and Prisma's dependency trees without changing pinned direct dependencies.
+- Regenerated the lockfile and recorded ADR-95.
+
+Checks:
+- `pnpm audit --audit-level high` → success: no known vulnerabilities found.
+- `pnpm install --frozen-lockfile` → success; Prisma Client generation succeeded.
+- `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build` → success.
+- Unit, integration and E2E tests were not run in this remediation pass.
+
+Known gaps / next: push the remediation branch and confirm GitHub CI; production deployment remains gated on a successful `main` CI run and the owner-approved deployment configuration described in M07.
