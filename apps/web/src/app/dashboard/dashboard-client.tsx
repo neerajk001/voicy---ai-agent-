@@ -12,15 +12,15 @@ export function DashboardClient() {
     queryKey: ['agents'],
     queryFn: async () => listAgents(await getToken()),
   });
+  const recentAgent = agents.data?.items[0];
 
   return (
     <main className="workspace-page dashboard-page">
       <header className="workspace-hero">
         <div>
-          <p className="workspace-eyebrow">Voicy workspace</p>
           <h1>Dashboard</h1>
           <p className="text-sm text-neutral-600">
-            Agents, private test sessions and booking tools build up across milestones.
+            See which agents are live and pick up where you left off.
           </p>
         </div>
         <Link href="/agents/new" className="workspace-primary">
@@ -35,10 +35,10 @@ export function DashboardClient() {
         </p>
       ) : null}
 
-      {agents.data ? (
+      {agents.data && agents.data.items.length > 0 ? (
         <section aria-labelledby="summary-heading" className="workspace-section">
           <h2 id="summary-heading" className="workspace-section-title">
-            Active agents
+            Agent overview
           </h2>
           <div className="workspace-metrics">
             <Metric label="Active agents" value={String(agents.data.items.length)} />
@@ -51,63 +51,58 @@ export function DashboardClient() {
         </section>
       ) : null}
 
-      {agents.data ? (
+      {agents.data && agents.data.items.length > 0 ? (
         <section aria-labelledby="recent-heading" className="workspace-section">
           <h2 id="recent-heading" className="workspace-section-title">
             Recent agents
           </h2>
-          {agents.data.items.length === 0 ? (
-            <p className="text-sm text-neutral-500">
-              No agents yet. Create one from the receptionist template to get started.
-            </p>
-          ) : (
-            <ul className="workspace-list">
-              {agents.data.items.slice(0, 5).map((agent) => (
-                <li key={agent.id} className="flex items-center justify-between gap-4 px-4 py-3">
-                  <div className="workspace-list-copy">
-                    <Link href={`/agents/${agent.id}`} className="workspace-list-title">
-                      {agent.name}
-                    </Link>
-                    <p className="workspace-meta">
-                      {agent.published ? 'Published' : 'Draft'} · updated{' '}
-                      {agent.updatedAt.slice(0, 10)}
-                    </p>
-                  </div>
-                  <Link href={`/agents/${agent.id}`} className="workspace-link">
-                    Edit
+          <ul className="workspace-list">
+            {agents.data.items.slice(0, 5).map((agent) => (
+              <li key={agent.id} className="flex items-center justify-between gap-4 px-4 py-3">
+                <div className="workspace-list-copy">
+                  <Link href={`/agents/${agent.id}`} className="workspace-list-title">
+                    {agent.name}
                   </Link>
-                </li>
-              ))}
-            </ul>
-          )}
+                  <p className="workspace-meta">
+                    {agent.published ? 'Published' : 'Draft'} · updated{' '}
+                    {agent.updatedAt.slice(0, 10)}
+                  </p>
+                </div>
+                <Link href={`/agents/${agent.id}`} className="workspace-link">
+                  Edit
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       ) : null}
 
-      {agents.data ? (
+      {agents.data?.items.length === 0 ? (
+        <section className="workspace-empty" aria-labelledby="dashboard-empty-title">
+          <h2 id="dashboard-empty-title">Create your first receptionist</h2>
+          <p>Start with your business details, then try a conversation in private.</p>
+          <Link className="workspace-primary" href="/agents/new">
+            Create agent
+          </Link>
+        </section>
+      ) : null}
+
+      {recentAgent ? (
         <section aria-labelledby="actions-heading" className="workspace-section">
           <h2 id="actions-heading" className="workspace-section-title">
-            Keep your receptionist moving
+            Quick actions
           </h2>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <ActionCard
-              href="/agents/new"
-              title="Create an agent"
-              description="Start from a business template."
+              href={`/agents/${recentAgent.id}/playground`}
+              title="Run a private test"
+              description={`Try ${recentAgent.name} before sharing it.`}
             />
-            {agents.data.items[0] ? (
-              <>
-                <ActionCard
-                  href={`/agents/${agents.data.items[0].id}/playground`}
-                  title="Run a private test"
-                  description={`Try ${agents.data.items[0].name} before sharing it.`}
-                />
-                <ActionCard
-                  href={`/agents/${agents.data.items[0].id}/appointments`}
-                  title="Review appointments"
-                  description="See confirmed bookings and open slots."
-                />
-              </>
-            ) : null}
+            <ActionCard
+              href={`/agents/${recentAgent.id}/appointments`}
+              title="Review appointments"
+              description="See confirmed bookings and open slots."
+            />
           </div>
         </section>
       ) : null}

@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { BrandMark } from '@/components/brand-mark';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import './landing.css';
 
@@ -70,6 +70,7 @@ function Nav() {
       <a href="#features">Features</a>
       <a href="#uses">Use cases</a>
       <a href="#faq">FAQ</a>
+      <Link href="/sign-in">Sign in</Link>
     </nav>
   );
 }
@@ -80,14 +81,33 @@ const questions = [
 ];
 function Demo() {
   const [paused, setPaused] = useState(false);
+  const [inView, setInView] = useState(true);
+  const demoRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!demoRef.current || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(([entry]) =>
+      setInView(entry?.isIntersecting ?? false),
+    );
+    observer.observe(demoRef.current);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section
-      className={'console loop-demo' + (paused ? ' loop-paused' : '')}
+      className={'console loop-demo' + (paused || !inView ? ' loop-paused' : '')}
       id="demo"
-      aria-label="Nine-second animated receptionist preview"
+      ref={demoRef}
+      aria-label="Sample booking walkthrough"
+      tabIndex={-1}
     >
       <aside aria-hidden="true">
-        <div className="lights">🔴 🟡 🟢</div>
+        <div className="lights">
+          <span />
+          <span />
+          <span />
+        </div>
         <strong>
           <BrandMark /> Voicy
         </strong>
@@ -104,10 +124,14 @@ function Demo() {
             <BrandMark />
             <span>
               <b>Voicy</b>
-              <i>Fern Studio — Agent</i>
+              <i>Sample booking</i>
             </span>
           </span>
-          <button className="loop-control" aria-pressed={paused} onClick={() => setPaused(!paused)}>
+          <button
+            className="loop-control"
+            type="button"
+            onClick={() => setPaused((value) => !value)}
+          >
             {paused ? 'Play preview' : 'Pause preview'}
           </button>
         </div>
@@ -123,21 +147,19 @@ function Demo() {
             <strong>
               <Badge name="leaf" /> Fern Studio
             </strong>
-            <small>AI receptionist · Sample preview</small>
-            <div className="bubble">Hi! Welcome to Fern Studio. How can I help you today?</div>
+            <small>AI receptionist</small>
+            <div className="bubble">Hi! How can I help?</div>
             <div className="bubble visitor loop-question">
-              I'd like to book a session this Friday afternoon.
+              I’m Jamie. Any portrait sessions this Friday?
             </div>
-            <div className="bubble loop-answer">
-              I have a 30-minute slot on Friday, 2:00–2:30 PM. Would you like to book it?
-            </div>
+            <div className="bubble loop-answer">I have 2:00–2:30 PM available.</div>
             <div className="receipt loop-receipt">
               <b>
-                <Icon name="calendar" /> Booking confirmation
+                <Icon name="calendar" /> Portrait session
               </b>
-              <small>Friday 2:00 – 2:30 PM</small>
+              <small>Jamie · Friday, 2:00–2:30 PM</small>
               <div className="loop-confirm">
-                <span className="loop-offer-label">Confirm booking</span>
+                <span className="loop-offer-label">Confirm</span>
                 <span className="loop-success-label">✓ Booking confirmed</span>
                 <svg
                   className="loop-cursor"
@@ -158,8 +180,8 @@ function Demo() {
         </div>
       </div>
       <p className="sr-only">
-        Sample conversation. A visitor asks to book a session, the receptionist offers Friday from
-        2:00 to 2:30 PM, and the booking is confirmed. This preview repeats every nine seconds.
+        In this sample, Jamie asks for a portrait session. The receptionist offers Friday from 2:00
+        to 2:30 PM, and Jamie confirms the time.
       </p>
     </section>
   );
@@ -194,7 +216,7 @@ const examples = [
 function UseCases() {
   const [example, setExample] = useState<(typeof examples)[number]>(examples[0]);
   return (
-    <section id="uses" className="case-study" aria-labelledby="cases-heading">
+    <section id="uses" className="case-study" aria-labelledby="cases-heading" tabIndex={-1}>
       <div className="case-intro">
         <h2 id="cases-heading">What would your customers ask?</h2>
         <p>Choose a business to explore a sample conversation.</p>
@@ -247,11 +269,14 @@ export default function LandingPage() {
             <br />
             always ready to <Badge name="mic" /> <em>talk.</em>
           </h1>
-          <p>Answer questions and take appointments through one shareable web link.</p>
+          <p>
+            An AI receptionist for salons, studios, and other service businesses. Customers can ask
+            questions or book an appointment by voice or text from one link.
+          </p>
           <div>
             <Create />
             <a className="secondary" href="#demo">
-              Preview demo
+              Watch a booking
             </a>
           </div>
         </section>
@@ -298,9 +323,9 @@ export default function LandingPage() {
                 <p>
                   {
                     [
-                      'Add your business details, services, and availability.',
-                      'Try your agent in a private playground and refine it.',
-                      'Get a shareable link for your website, bio, or messages.',
+                      'Add your hours, services, common questions, and the times customers can book.',
+                      'Try a conversation and a sample booking in your private playground.',
+                      'Share the link on your website, in your bio, or in a message.',
                     ][i]
                   }
                 </p>
@@ -357,10 +382,10 @@ export default function LandingPage() {
           <div className="strip">
             <Badge name="mic" />
             <div>
-              <h3>Voice or text</h3>Visitors can talk naturally with their voice or type a message.
+              <h3>Voice or text</h3>Customers can speak or type in their browser.
             </div>
-            <a className="secondary" href="#demo">
-              Try a demo message
+            <a className="secondary" href="#uses">
+              Explore sample answers
             </a>
           </div>
         </section>
@@ -380,12 +405,12 @@ export default function LandingPage() {
         <section id="faq">
           <h2>Frequently asked questions.</h2>
           <details open>
-            <summary>Does it answer phone calls?</summary>Visitors talk or type in their browser
-            through your link.
+            <summary>Do customers need an account?</summary>Customers open your link and can speak
+            or type in their browser after consenting to the AI session.
           </details>
           <details open>
-            <summary>How are bookings confirmed?</summary>Visitors review the time and select
-            Confirm booking.
+            <summary>How are bookings confirmed?</summary>Voicy offers a time from the availability
+            you set. The customer reviews the details and selects Confirm.
           </details>
         </section>
         <section className="end">

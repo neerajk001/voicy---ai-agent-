@@ -1,0 +1,450 @@
+body:has(.workspace-nav) {
+  --workspace-ink: #232032;
+  --workspace-muted: #5e586b;
+  --workspace-canvas: #f7f6fa;
+  --workspace-line: #e4e0eb;
+  --workspace-accent: #5226a8;
+  --workspace-accent-soft: #eee6fd;
+  --workspace-shadow: 0 1px 2px -1px oklch(0 0 0 / 0.06), 0 2px 4px 0 oklch(0 0 0 / 0.04);
+  --workspace-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  background: var(--workspace-canvas);
+  color: var(--workspace-ink);
+}
+
+body:has(.workspace-nav) > header.workspace-nav {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  background: #211a31;
+  color: #f9f4ff;
+  border: 0;
+  padding: 9px 14px;
+}
+
+body:has(.workspace-nav) > header.workspace-nav a {
+  color: #dcd2eb;
+}
+
+.workspace-nav a,
+.workspace-nav-account {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.workspace-nav svg {
+  flex: none;
+}
+
+.workspace-nav .workspace-nav-brand {
+  width: fit-content;
+  color: #fff;
+  font-size: 1.18rem;
+  font-weight: 750;
+  letter-spacing: -0.045em;
+}
+
+.workspace-nav-brand img {
+  width: 30px;
+  height: 30px;
+}
+
+.workspace-nav nav {
+  display: flex;
+  flex-wrap: wrap;
+  grid-row: 2;
+  grid-column: 1 / -1;
+  gap: 4px;
+}
+
+.workspace-nav nav a,
+.workspace-nav-privacy {
+  border: 1px solid transparent;
+  border-radius: 9px;
+  padding: 4px 9px;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+body:has(.workspace-nav) > header.workspace-nav a[aria-current] {
+  border-color: #675382;
+  background: #3a2b55;
+  color: #faf3ff;
+}
+
+.workspace-nav-footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workspace-nav-account > span {
+  color: #e1d6f0;
+}
+
+.workspace-nav :is(a, button):focus-visible {
+  outline: 2px solid #d8beff;
+  outline-offset: 2px;
+}
+
+body:has(.workspace-nav) :is(.workspace-page, .agent-editor-wrap) {
+  width: min(1136px, calc(100% - 2 * clamp(15px, 4vw, 44px)));
+  color: var(--workspace-ink);
+}
+
+body:has(.workspace-nav) .workspace-page {
+  padding: clamp(24px, 5vw, 50px) 0 64px;
+}
+
+body:has(.workspace-nav) :is(.workspace-hero h1, .agent-editor-hero h1) {
+  font-size: clamp(2rem, 4.5vw, 2.85rem);
+  font-weight: 700;
+  letter-spacing: -0.052em;
+  overflow-wrap: anywhere;
+}
+
+body:has(.workspace-nav) .workspace-hero .text-sm {
+  margin-top: 8px;
+  color: var(--workspace-muted);
+}
+
+body:has(.workspace-nav) .workspace-hero {
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+body:has(.workspace-nav) :is(.workspace-page, .agent-editor-shell) a:focus-visible {
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 3px;
+}
+
+body:has(.workspace-nav) .workspace-section-title {
+  margin-bottom: 11px;
+  color: var(--workspace-ink);
+  font-size: 1.03rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  text-transform: none;
+}
+
+body:has(.workspace-nav) :is(.workspace-metric, .workspace-list, .workspace-empty) {
+  border: 1px solid var(--workspace-line);
+  border-radius: 14px;
+  background: white;
+  box-shadow: var(--workspace-shadow);
+}
+
+body:has(.workspace-nav) .workspace-primary,
+.agent-form button[type='submit'] {
+  min-height: 43px;
+  border-radius: 9px;
+  background: var(--workspace-accent);
+  color: white;
+  font-weight: 650;
+}
+
+.workspace-empty {
+  padding: clamp(18px, 3vw, 30px);
+}
+
+.workspace-empty h2 {
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.workspace-empty p {
+  margin-top: 6px;
+  color: var(--workspace-muted);
+  font-size: 0.9rem;
+}
+
+.workspace-empty .workspace-primary {
+  margin-top: 14px;
+}
+
+body:has(.workspace-nav) .agent-editor-shell {
+  background: transparent;
+  padding: clamp(25px, 4vw, 42px) 0 64px;
+}
+
+body:has(.workspace-nav)
+  :is(.agent-editor-form-card, .agent-editor-aside-card, .agent-editor-publish > section) {
+  border: 1px solid var(--workspace-line);
+  border-radius: 16px;
+  box-shadow: var(--workspace-shadow);
+}
+
+body:has(.workspace-nav) .agent-editor-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 285px);
+}
+
+body:has(.workspace-nav) .agent-editor-tabs {
+  background: #fff;
+}
+
+body:has(.workspace-nav) .agent-editor-tabs a.active {
+  background: var(--workspace-accent-soft);
+  color: var(--workspace-accent);
+  box-shadow: none;
+}
+
+body:has(.workspace-nav) .agent-editor-preview-card h2 {
+  max-width: none;
+  font-size: 1.24rem;
+}
+
+.agent-form {
+  display: grid;
+  gap: 17px;
+  min-width: 0;
+}
+
+.agent-form-template {
+  padding: 12px;
+  border: 1px solid #e5dcf4;
+  border-radius: 19px;
+  background: #f5f0fc;
+}
+
+.agent-form-template p {
+  color: var(--workspace-muted);
+}
+
+.agent-form-input {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+  border: 1px solid #8e859c;
+  border-radius: 7px;
+  background: #fff;
+  padding: 8px 10px;
+  color: var(--workspace-ink);
+  font-size: 0.9rem;
+}
+
+.agent-form-input[type='time'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.agent-form-input:disabled {
+  border-color: var(--workspace-line);
+  background: #f2eff5;
+}
+
+.agent-form :is(input[type='checkbox'], input[type='radio']) {
+  accent-color: var(--workspace-accent);
+  width: 17px;
+  height: 17px;
+}
+
+.agent-form :is(input, select, textarea, summary, button):focus-visible {
+  outline: 2px solid var(--workspace-accent);
+  outline-offset: 2px;
+}
+
+.agent-form-sections {
+  border: 1px solid var(--workspace-line);
+  border-radius: 12px;
+}
+
+.agent-form-section + .agent-form-section {
+  border-top: 1px solid var(--workspace-line);
+}
+
+.agent-form-section summary {
+  display: flex;
+  min-height: 62px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  padding: 10px 13px;
+  border-radius: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.agent-form-section summary::-webkit-details-marker {
+  display: none;
+}
+
+.agent-form-section summary strong,
+.agent-form-section summary small {
+  display: block;
+}
+
+.agent-form-section summary strong {
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.agent-form-section summary small {
+  margin-top: 2px;
+  color: var(--workspace-muted);
+  font-size: 0.78rem;
+}
+
+.agent-form-section summary svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--workspace-accent);
+}
+
+.agent-form-section[open] summary svg {
+  transform: rotate(90deg);
+}
+
+.agent-form-section-content {
+  padding: 14px 13px;
+  border-top: 1px solid var(--workspace-line);
+}
+
+.agent-form-hours {
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 7px;
+}
+
+.agent-form-booking {
+  min-height: 44px;
+  padding: 9px;
+  border: 1px solid var(--workspace-line);
+  border-radius: 8px;
+}
+
+.agent-form-footer {
+  min-width: 0;
+  border-top: 1px solid var(--workspace-line);
+  padding-top: 13px;
+  background: white;
+}
+
+.agent-form-error {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #fff0ee;
+  color: #8b2924;
+  font-size: 0.88rem;
+}
+
+.agent-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.agent-form-status {
+  flex: 1 0 auto;
+  color: var(--workspace-muted);
+  font-size: 0.8rem;
+}
+
+.agent-form button[type='submit']:disabled {
+  background: #e7e2ee;
+  color: #5e586b;
+}
+
+@media (hover: hover) {
+  body:has(.workspace-nav) > header.workspace-nav a:hover {
+    color: white;
+    background: #322542;
+  }
+
+  body:has(.workspace-nav) .workspace-primary:hover,
+  .agent-form button[type='submit']:enabled:hover {
+    background: #422086;
+  }
+
+  .agent-form-section summary:hover {
+    background: #f8f6fb;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-nav nav a,
+  .agent-form button[type='submit'] {
+    transition: transform 160ms var(--workspace-ease-out);
+  }
+
+  .workspace-nav nav a:active:not(:focus-visible),
+  .agent-form button[type='submit']:enabled:active:not(:focus-visible) {
+    transform: scale(0.97);
+  }
+}
+
+@media (min-width: 1000px) {
+  body:has(.workspace-nav) {
+    --workspace-rail-width: 210px;
+    padding-inline-start: var(--workspace-rail-width);
+  }
+
+  body:has(.workspace-nav) > header.workspace-nav {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 10;
+    display: flex;
+    width: var(--workspace-rail-width);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 20px;
+    padding: 17px 12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .workspace-nav-brand {
+    margin-inline: 7px;
+  }
+
+  .workspace-nav nav,
+  .workspace-nav-footer {
+    display: grid;
+    gap: 5px;
+  }
+
+  .workspace-nav-footer {
+    margin-block-start: auto;
+  }
+
+  .workspace-nav-account {
+    margin-block-start: 3px;
+    padding-inline: 9px;
+    border-top: 1px solid #493957;
+  }
+}
+
+@media (max-width: 900px) {
+  body:has(.workspace-nav) .agent-editor-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 530px) {
+  .workspace-nav nav a,
+  .workspace-nav-privacy {
+    gap: 4px;
+    padding-inline: 6px;
+    font-size: 0.8rem;
+  }
+
+  .workspace-nav nav svg,
+  .workspace-nav-privacy svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .agent-form-hours {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .agent-form-hours > span {
+    grid-column: 1 / -1;
+    padding-top: 3px;
+  }
+}

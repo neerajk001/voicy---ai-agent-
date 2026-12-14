@@ -7,6 +7,7 @@ import { SiteHeader } from '@/components/site-header';
 import { clerkPublishableKey } from '@/lib/auth-config';
 
 import './globals.css';
+import './workspace.css';
 
 export const metadata: Metadata = {
   title: 'Voicy',
