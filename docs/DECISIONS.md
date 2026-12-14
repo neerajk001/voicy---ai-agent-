@@ -122,3 +122,9 @@ Open assumptions: VPS OS/resources/domain/existing services unknown; database ch
 - Preview cycle extended to nine seconds for reading time. Cursor click, green confirmation, customer-turn waveform and fade-out share one animation timeline; mobile uses a compact voice strip.
 
 - User-facing brand is Voicy. Initial logo direction uses a white waveform-shaped v on a violet rounded tile, shared by landing/app headers and favicon. The specification codename remains historical project context.
+
+- The landing receptionist preview retains its nine-second timeline and pauses while offscreen. The playground waveform plays one short sequence on pointer hover. Reduced-motion users get a static transcript and booking confirmation.
+
+- Landing-page copy addresses appointment-based service-business owners. The booking walkthrough is marked as a sample, and the first-run form describes the real draft, test, and publish sequence.
+
+- Owner routes share a persistent desktop navigation rail and a compact mobile header. Agent creation and editing use one form with optional groups that reopen for validation errors. The create screen keeps first-run guidance beside the form and labels its example conversation as a sample.

@@ -1,9 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import { AgentForm, type AgentFormValues } from '@/components/agent-form';
-import { BrandMark } from '@/components/brand-mark';
+import { WorkspaceIcon } from '@/components/workspace-icon';
 import { useRequireSignIn } from '@/hooks/use-require-sign-in';
 import { createAgent } from '@/lib/owner-api';
 
@@ -22,111 +23,65 @@ export function NewAgentClient() {
   }
 
   return (
-    <main className="new-agent-shell">
+    <main className="workspace-page new-agent-shell">
       <div className="new-agent-wrap">
-        <header className="new-agent-hero">
+        <nav className="new-agent-breadcrumb" aria-label="Breadcrumb">
+          <Link href="/agents">Agents</Link>
+          <WorkspaceIcon name="chevron" />
+          <span aria-current="page">New agent</span>
+        </nav>
+
+        <header className="workspace-hero new-agent-heading">
           <div>
-            <a className="new-agent-back" href="/agents">
-              ← Back to agents
-            </a>
-            <p className="new-agent-eyebrow">
-              <BrandMark /> Voicy workspace
-            </p>
-            <h1>
-              Build your <em>receptionist.</em>
-            </h1>
-            <p className="new-agent-lede">
-              Give your business a voice that answers clearly, shares the right details, and is
-              ready for a private test.
-            </p>
+            <h1>Create agent</h1>
+            <p className="text-sm">Set up a receptionist for your business.</p>
           </div>
-          <div className="new-agent-wave" aria-hidden="true">
-            {[18, 34, 52, 78, 45, 30, 62, 38, 84, 45, 25, 50, 33].map((height, index) => (
-              <i key={index} style={{ height: `${height}%` }} />
-            ))}
-          </div>
+          <span className="new-agent-private">
+            <WorkspaceIcon name="shield" /> Private draft
+          </span>
         </header>
-        <div className="new-agent-steps" aria-label="Agent setup steps">
-          <div className="active">
-            <b>01</b>
-            <span>
-              <strong>Business details</strong>
-              <small>Set up your agent</small>
-            </span>
-          </div>
-          <i />
-          <div>
-            <b>02</b>
-            <span>
-              <strong>Voice &amp; behavior</strong>
-              <small>Choose tone and style</small>
-            </span>
-          </div>
-          <i />
-          <div>
-            <b>03</b>
-            <span>
-              <strong>Review</strong>
-              <small>Confirm and create</small>
-            </span>
-          </div>
-        </div>
+
         <div className="new-agent-layout">
           <section className="new-agent-form-card" aria-labelledby="details-heading">
-            <div className="new-agent-card-heading">
-              <div>
-                <span className="new-agent-step">▦</span>
+            <header>
+              <h2 id="details-heading">Agent setup</h2>
+              <p>Use a template or start with an agent name and business name.</p>
+            </header>
+            <AgentForm submitLabel="Create draft" onSubmit={handleCreate} showTemplates />
+          </section>
+
+          <aside className="new-agent-guide" aria-label="After you create a draft">
+            <section className="new-agent-next">
+              <h2>After you save</h2>
+              <ol>
+                <li>
+                  <WorkspaceIcon name="calendar" />
+                  <div>
+                    <strong>Set your availability</strong>
+                    <p>Add appointment times if you want to take bookings.</p>
+                  </div>
+                </li>
+                <li>
+                  <WorkspaceIcon name="chat" />
+                  <div>
+                    <strong>Try a private conversation</strong>
+                    <p>Check answers and test a booking before sharing.</p>
+                  </div>
+                </li>
+              </ol>
+            </section>
+            <figure className="new-agent-example">
+              <figcaption>Sample customer conversation</figcaption>
+              <p>Do you have any appointments on Friday?</p>
+              <p>I have a 30-minute slot at 2 PM. Would you like to book it?</p>
+              <div className="new-agent-example-receipt">
+                <WorkspaceIcon name="check" />
                 <div>
-                  <h2 id="details-heading">Business details</h2>
-                  <p>Start with the information visitors should hear first.</p>
+                  <strong>Booking confirmed</strong>
+                  <span>Friday · 2:00–2:30 PM</span>
                 </div>
               </div>
-            </div>
-            <AgentForm submitLabel="Create agent" onSubmit={handleCreate} showTemplates />
-          </section>
-          <aside className="new-agent-guide">
-            <div className="new-agent-guide-mark">
-              <BrandMark />
-            </div>
-            <p className="new-agent-eyebrow">Your first conversation</p>
-            <h2>
-              Make every hello feel <em>handled.</em>
-            </h2>
-            <p>A smart, friendly receptionist for your business.</p>
-            <div className="new-agent-guide-list">
-              <div>
-                <span>⌁</span>
-                <p>
-                  <b>Clear answers</b>
-                  <small>Share hours, services, and FAQs instantly.</small>
-                </p>
-              </div>
-              <div>
-                <span>♧</span>
-                <p>
-                  <b>A warm welcome</b>
-                  <small>Set the right tone with your own prompt.</small>
-                </p>
-              </div>
-              <div>
-                <span>▣</span>
-                <p>
-                  <b>Private testing</b>
-                  <small>Try it out and refine before going live.</small>
-                </p>
-              </div>
-            </div>
-            <div className="new-agent-guide-note">
-              <span>⌁</span>
-              <p>
-                Tip
-                <br />
-                <b>
-                  Use the voice and opening information fields to make the first reply sound like
-                  you.
-                </b>
-              </p>
-            </div>
+            </figure>
           </aside>
         </div>
       </div>

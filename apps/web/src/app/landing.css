@@ -5,6 +5,8 @@ body:has(.landing) > header {
   display: none;
 }
 .landing {
+  --landing-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --landing-demo-duration: 9s;
   width: min(calc(100% - 2 * clamp(16px, 4vw, 48px)), 1080px);
   margin: auto;
   padding: 12px 0 0;
@@ -78,9 +80,22 @@ body:has(.landing) > header {
 .secondary {
   background: #f1f1f5;
 }
-.landing a:hover,
-.landing button:hover {
-  filter: brightness(0.88);
+@media (hover: hover) and (pointer: fine) {
+  .landing a:hover,
+  .landing button:hover {
+    filter: brightness(0.88);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landing :is(.create, .secondary, .loop-control, .case-options button, .playground-mic) {
+    transition: transform 160ms var(--landing-ease-out);
+  }
+  .landing
+    :is(.create, .secondary, .loop-control, .case-options button, .playground-mic):active:not(
+      :focus-visible
+    ) {
+    transform: scale(0.97);
+  }
 }
 .landing button,
 .landing summary {
@@ -134,7 +149,22 @@ body:has(.landing) > header {
   margin: 16px 8px 32px;
 }
 .lights {
-  font-size: 11px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 15px;
+}
+.lights span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e67d7b;
+}
+.lights span:nth-child(2) {
+  background: #deb479;
+}
+.lights span:nth-child(3) {
+  background: #88bb94;
 }
 .sideitem {
   display: flex;
@@ -614,7 +644,7 @@ body:has(.landing) > header {
     max-width: none;
   }
 }
-.landing :is(a, button, summary, input):focus-visible {
+.landing :is(a, button, summary, input, #demo, #uses):focus-visible {
   outline: 3px solid #9e73ee;
   outline-offset: 3px;
 }
@@ -709,7 +739,7 @@ body:has(.landing) > header {
     grid-row: 2;
     justify-content: center;
     border-top: 1px solid #e5e4ea;
-    gap: 22px;
+    gap: clamp(10px, 4vw, 22px);
     font-size: 0.875rem;
   }
   .top nav a {
@@ -883,55 +913,58 @@ body:has(.landing) > header {
 }
 .loop-confirm {
   position: relative;
+  flex-shrink: 0;
   height: 34px;
   border-radius: 10px;
   background: #edfa55;
   color: #121212;
   font-size: 0.8rem;
   font-weight: 700;
+  animation: loop-press var(--landing-demo-duration) var(--landing-ease-out) infinite;
 }
 .loop-confirm span {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
+  border-radius: inherit;
 }
 .loop-question {
-  animation: loop-question 9s infinite;
+  animation: loop-question var(--landing-demo-duration) var(--landing-ease-out) infinite;
 }
 .loop-answer {
-  animation: loop-answer 9s infinite;
+  animation: loop-answer var(--landing-demo-duration) var(--landing-ease-out) infinite;
 }
 .loop-receipt {
-  animation: loop-receipt 9s infinite;
+  animation: loop-receipt var(--landing-demo-duration) var(--landing-ease-out) infinite;
 }
 .loop-confirm .loop-offer-label {
-  animation: loop-offer 9s steps(1, end) infinite;
+  animation: loop-offer var(--landing-demo-duration) steps(1, end) infinite;
 }
 .loop-confirm .loop-success-label {
-  animation: loop-confirmed 9s steps(1, end) infinite;
+  background: #bdf4c9;
+  animation: loop-confirmed var(--landing-demo-duration) steps(1, end) infinite;
 }
 .loop-demo .wave i {
-  animation: loop-wave 9s ease-in-out infinite;
+  animation: loop-wave var(--landing-demo-duration) ease-in-out infinite;
 }
 .loop-demo .wave i:nth-child(3n) {
   animation-name: loop-wave-alternate;
 }
-.loop-paused * {
-  animation-play-state: paused !important;
+.loop-demo.loop-paused .stage * {
+  animation-play-state: paused;
 }
 @keyframes loop-question {
   0%,
-  10% {
+  17% {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
-  17%,
-  92% {
+  20%,
+  96% {
     opacity: 1;
     transform: translateY(0);
   }
-  99%,
   100% {
     opacity: 0;
     transform: translateY(0);
@@ -939,16 +972,15 @@ body:has(.landing) > header {
 }
 @keyframes loop-answer {
   0%,
-  30% {
+  38% {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
-  37%,
-  92% {
+  41%,
+  96% {
     opacity: 1;
     transform: translateY(0);
   }
-  99%,
   100% {
     opacity: 0;
     transform: translateY(0);
@@ -956,118 +988,113 @@ body:has(.landing) > header {
 }
 @keyframes loop-receipt {
   0%,
-  49% {
+  51% {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
-  56%,
-  92% {
+  54%,
+  96% {
     opacity: 1;
     transform: translateY(0);
   }
-  99%,
   100% {
     opacity: 0;
     transform: translateY(0);
   }
 }
 @keyframes loop-offer {
-  0%,
-  73% {
+  0% {
     opacity: 1;
   }
-  77%,
+  74%,
   100% {
     opacity: 0;
   }
 }
 @keyframes loop-confirmed {
-  0%,
-  73% {
+  0% {
     opacity: 0;
   }
-  77%,
+  74%,
   100% {
     opacity: 1;
   }
 }
-@keyframes loop-success {
+@keyframes loop-press {
   0%,
-  73% {
-    background: #edfa55;
+  72% {
     transform: scale(1);
   }
   74% {
-    background: #edfa55;
     transform: scale(0.97);
   }
-  78%,
+  76%,
   100% {
-    background: #bdf4c9;
     transform: scale(1);
   }
 }
 @keyframes loop-cursor {
   0%,
-  61% {
+  63% {
     opacity: 0;
-    transform: translate(42px, 32px);
+    transform: translate(18px, 14px);
   }
-  65% {
-    opacity: 1;
-    transform: translate(42px, 32px);
-  }
+  67%,
   72% {
     opacity: 1;
-    transform: translate(0, 0) scale(1);
+    transform: translate(0, 0);
   }
   74% {
     opacity: 1;
-    transform: translate(0, 0) scale(0.85);
+    transform: scale(0.92);
   }
-  77% {
+  76% {
     opacity: 1;
-    transform: translate(0, 0) scale(1);
+    transform: scale(1);
   }
-  83%,
+  81%,
   100% {
     opacity: 0;
-    transform: translate(0, 0);
+    transform: translate(5px, 4px);
   }
 }
 @keyframes loop-wave {
   0%,
-  7%,
-  29%,
+  4%,
+  17%,
+  26%,
+  38%,
   100% {
-    transform: scaleY(0.2);
+    transform: scaleY(0.28);
+  }
+  7%,
+  13%,
+  29%,
+  35% {
+    transform: scaleY(0.94);
   }
   10%,
-  16%,
-  22% {
-    transform: scaleY(0.95);
-  }
-  13%,
-  19%,
-  25% {
-    transform: scaleY(0.4);
+  32% {
+    transform: scaleY(0.55);
   }
 }
 @keyframes loop-wave-alternate {
   0%,
-  7%,
-  29%,
+  4%,
+  17%,
+  26%,
+  38%,
   100% {
-    transform: scaleY(0.2);
+    transform: scaleY(0.28);
+  }
+  7%,
+  13%,
+  29%,
+  35% {
+    transform: scaleY(0.52);
   }
   10%,
-  16%,
-  22% {
-    transform: scaleY(0.4);
-  }
-  13%,
-  19%,
-  25% {
+  32% {
     transform: scaleY(1);
   }
 }
@@ -1085,10 +1112,10 @@ body:has(.landing) > header {
 }
 @media (max-width: 540px) {
   .loop-demo {
-    height: 550px;
+    height: auto;
   }
   .loop-demo .stage {
-    grid-template-rows: 66px minmax(0, 1fr);
+    grid-template-rows: 66px auto;
   }
   .loop-demo .sound {
     padding: 10px 16px;
@@ -1113,14 +1140,6 @@ body:has(.landing) > header {
     font-size: 0.84rem;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .loop-demo * {
-    animation: none !important;
-  }
-  .loop-confirm .loop-offer-label {
-    opacity: 0;
-  }
-}
 .loop-demo aside {
   color: #9996a3;
 }
@@ -1135,10 +1154,6 @@ body:has(.landing) > header {
   background: #342a43;
   color: #eee3ff;
 }
-.loop-confirm {
-  flex-shrink: 0;
-  animation: loop-success 9s infinite;
-}
 .loop-confirm .loop-cursor {
   position: absolute;
   width: 24px;
@@ -1146,7 +1161,7 @@ body:has(.landing) > header {
   left: 58%;
   top: 45%;
   z-index: 1;
-  animation: loop-cursor 9s ease-in-out infinite;
+  animation: loop-cursor var(--landing-demo-duration) var(--landing-ease-out) infinite;
   pointer-events: none;
 }
 @media (max-width: 540px) {
@@ -1170,27 +1185,15 @@ body:has(.landing) > header {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .loop-confirm {
-    background: #bdf4c9;
+  .loop-demo .stage *,
+  .loop-demo .stage .wave i {
+    animation: none;
   }
+  .loop-control,
+  .loop-confirm .loop-offer-label,
   .loop-confirm .loop-cursor {
     display: none;
   }
-}
-.mini-playground .wave i {
-  transform-origin: center;
-  animation: playground-wave 2.4s ease-in-out infinite;
-}
-.mini-playground .wave i:nth-child(3n + 1) {
-  animation-delay: -0.8s;
-  animation-duration: 1.8s;
-}
-.mini-playground .wave i:nth-child(3n + 2) {
-  animation-delay: -1.4s;
-  animation-duration: 2.1s;
-}
-.mini-playground .wave i:nth-child(5n) {
-  animation-delay: -0.35s;
 }
 .playground-mic {
   align-self: center;
@@ -1207,67 +1210,28 @@ body:has(.landing) > header {
   border-radius: 50%;
   background: #dfc2ff;
   color: #6533a1;
-  animation: playground-breathe 2.4s ease-in-out infinite;
-}
-.playground-mic:before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  border: 1px solid #b98af3;
-  animation: playground-ripple 2.4s ease-out infinite;
-  pointer-events: none;
 }
 .mini-playground > small {
   text-align: center;
 }
-.mini-playground:is(:hover, :focus-within) .wave i {
-  animation-duration: 0.7s;
+@media (hover: hover) and (pointer: fine) {
+  .playground-mic:hover .badge {
+    background: #d0a7ff;
+  }
 }
-.playground-mic:hover .badge {
-  background: #d0a7ff;
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .mini-playground:has(.playground-mic:hover) .wave i {
+    animation: playground-wave 640ms ease-in-out;
+  }
+  .mini-playground:has(.playground-mic:hover) .wave i:nth-child(3n + 1) {
+    animation-delay: 60ms;
+  }
+  .mini-playground:has(.playground-mic:hover) .wave i:nth-child(3n + 2) {
+    animation-delay: 30ms;
+  }
 }
 @keyframes playground-wave {
-  0%,
-  100% {
-    transform: scaleY(0.5);
-  }
-  35% {
-    transform: scaleY(1);
-  }
-  65% {
-    transform: scaleY(0.7);
-  }
-}
-@keyframes playground-breathe {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 #bc8cec20;
-  }
-  50% {
-    box-shadow: 0 0 0 5px #bc8cec20;
-  }
-}
-@keyframes playground-ripple {
-  0% {
-    transform: scale(1);
-    opacity: 0;
-  }
-  20% {
-    opacity: 0.5;
-  }
-  100% {
-    transform: scale(1.6);
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .mini-playground .wave i,
-  .playground-mic .badge,
-  .playground-mic:before {
-    animation: none;
-  }
-  .playground-mic:before {
-    display: none;
+  45% {
+    transform: scaleY(0.65);
   }
 }

@@ -27,8 +27,8 @@ export function AgentsClient() {
     <main className="workspace-page agents-page">
       <header className="workspace-hero compact">
         <div>
-          <p className="workspace-eyebrow">Voicy workspace</p>
           <h1>Agents</h1>
+          <p className="text-sm">Manage drafts and published receptionists.</p>
         </div>
         <Link href="/agents/new" className="workspace-primary">
           New agent
@@ -48,9 +48,13 @@ export function AgentsClient() {
       ) : null}
 
       {agents.data && agents.data.items.length === 0 ? (
-        <p className="text-sm text-neutral-500">
-          No agents yet. Create one to configure a receptionist.
-        </p>
+        <section className="workspace-empty" aria-labelledby="agents-empty-title">
+          <h2 id="agents-empty-title">No agents yet</h2>
+          <p>Create a receptionist from scratch or use a business template.</p>
+          <Link className="workspace-primary" href="/agents/new">
+            Create agent
+          </Link>
+        </section>
       ) : null}
 
       {agents.data && agents.data.items.length > 0 ? (

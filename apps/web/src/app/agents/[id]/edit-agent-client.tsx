@@ -89,7 +89,7 @@ export function EditAgentClient({ agentId }: { agentId: string }) {
         </header>
 
         <nav className="agent-editor-tabs" aria-label="Agent workspace">
-          <Link href={`/agents/${agentId}`} className="active">
+          <Link href={`/agents/${agentId}`} className="active" aria-current="page">
             Configure
           </Link>
           <Link href={`/agents/${agentId}/playground`}>Playground</Link>
@@ -106,11 +106,9 @@ export function EditAgentClient({ agentId }: { agentId: string }) {
             </section>
             <section className="agent-editor-form-card" aria-labelledby="agent-details-heading">
               <div className="agent-editor-card-heading">
-                <div className="agent-editor-card-icon">01</div>
                 <div>
-                  <p className="agent-editor-kicker">Configuration</p>
-                  <h2 id="agent-details-heading">Business details</h2>
-                  <p>Give your agent the context it needs to sound useful and human.</p>
+                  <h2 id="agent-details-heading">Agent setup</h2>
+                  <p>Manage business details, voice settings, and answers.</p>
                 </div>
               </div>
               <AgentForm
@@ -128,10 +126,7 @@ export function EditAgentClient({ agentId }: { agentId: string }) {
                 <BrandMark />
                 <span>Private preview</span>
               </div>
-              <p className="agent-editor-kicker">Your receptionist</p>
-              <h2>
-                Make every hello feel <em>handled.</em>
-              </h2>
+              <h2>Test your receptionist</h2>
               <p className="agent-editor-aside-copy">
                 Test the tone, answers, and booking flow before you share the link with customers.
               </p>

@@ -1076,3 +1076,21 @@ Checks:
 - Local PostgreSQL integration tests were not run because `TEST_DATABASE_URL` is not configured in this workspace.
 
 Known gaps / next: push this assertion correction and confirm the full GitHub CI run; deployment remains gated on `main` CI and the owner-approved M07 deployment setup.
+
+## Landing-page motion polish (2026-12-13)
+
+- Updated `apps/web/src/app/landing.css` and `apps/web/src/app/page.tsx` to tighten the preview's timing, pause offscreen playback, and give pointer interactions brief feedback. The existing layout, colours and visible copy were preserved.
+- Covered the landing-page portion of P16. Chromium verified key timeline frames, fixed preview dimensions, keyboard and touch playback, offscreen pause and resume, desktop microphone hover, and the static reduced-motion preview.
+- `pnpm format:check`, `pnpm lint`, `pnpm exec turbo run typecheck test` (118 unit tests), `pnpm --filter @voice/web build`, and `git diff --check` passed. Database-backed suites were outside this slice and require an isolated `TEST_DATABASE_URL`. Live release validation remains tracked under M07.
+
+## Service-business landing and first-run clarity (2026-12-13)
+
+- Updated `apps/web/src/app/page.tsx`, `apps/web/src/app/landing.css`, and `apps/web/src/app/agents/new/new-agent-client.tsx`. The page names the target owner, separates owner sign-in from customer access, and distinguishes the animated booking example from selectable FAQ examples. The setup screen explains what owners do after creating a draft.
+- Stageshow rehearsal drew on the AI Cards example's in-thread offer and confirmation in one control. The existing Voicy window and timeline were retained. Chromium checked five beats and the loop seam, the static confirmation poster, keyboard entry into the sample sections, and fit at 320, 390, 768, and 1440 pixels. Desktop and mobile posters were reviewed at their rendered widths.
+- Homepage portion of P16 and the create/test/share content in doc 08 were checked. `pnpm format:check`, `pnpm lint`, `pnpm exec turbo run typecheck test` (118 unit tests), `pnpm --filter @voice/web build`, and `git diff --check` passed. The first-run text was verified in local HTML. Live sign-in, real bookings, and database-backed suites remain outside the local verification for this slice.
+
+## Owner workspace refresh (2026-12-14)
+
+- Added shared owner navigation and workspace styles in `apps/web/src/components/workspace-navigation.tsx`, `workspace-icon.tsx`, and `apps/web/src/app/workspace.css`. Updated the owner header and layout, dashboard, agents list, create screen, edit screen, and shared `agent-form.tsx`. Public landing and talk routes retain their own presentation.
+- P02/P03 UI paths and the relevant portion of P16 were verified locally. Chromium checked the create screen from 320 to 1440 pixels, lead fields, templates, keyboard disclosures, values retained on collapse, validation focus for collapsed fields, and navigation to Dashboard, Agents, and Settings. Axe reported zero violations on the default desktop and mobile create screens.
+- `pnpm format:check`, `pnpm lint`, `pnpm exec turbo run typecheck test` (118 unit tests), `pnpm --filter @voice/web build`, and `git diff --check` passed. Live sign-in, persistent draft creation, and database-backed integration were outside the browser fixture. Live release validation remains tracked under M07.

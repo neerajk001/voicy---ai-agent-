@@ -501,45 +501,6 @@ body:has(.privacy-page) > header a[href='/privacy'] {
   color: #777783;
   font-size: 0.82rem;
 }
-.agent-editor-form-card form {
-  gap: 21px;
-}
-.agent-editor-form-card input,
-.agent-editor-form-card textarea {
-  border-color: #dad9e2 !important;
-  border-radius: 11px !important;
-  background: #fcfcfd;
-  padding: 11px 12px !important;
-}
-.agent-editor-form-card input:focus,
-.agent-editor-form-card textarea:focus {
-  border-color: #8e5bd3 !important;
-  box-shadow: 0 0 0 3px #b996ef30;
-}
-.agent-editor-form-card label {
-  color: #34343d;
-  font-size: 0.8rem;
-  font-weight: 700;
-}
-.agent-editor-form-card form > label {
-  border: 1px solid #e5e5eb;
-  border-radius: 11px;
-  background: #fafafe;
-  padding: 11px 13px;
-}
-.agent-editor-form-card section > div.rounded-md {
-  border-color: #e4e4ea;
-  border-radius: 13px;
-  background: #fafafe;
-}
-.agent-editor-form-card button[type='submit'] {
-  border-radius: 11px;
-  background: #111116;
-  box-shadow: 0 7px 15px #1111161c;
-}
-.agent-editor-form-card button[type='submit']:hover {
-  background: #3e3e48;
-}
 .agent-editor-aside {
   display: grid;
   gap: 14px;
