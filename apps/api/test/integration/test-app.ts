@@ -25,6 +25,7 @@ import { createPublicRouter } from '../../src/modules/public/public-router.js';
 import { PublishService } from '../../src/modules/publish/publish-service.js';
 import { createOwnerRouter } from '../../src/modules/owner-router.js';
 import { SessionsService } from '../../src/modules/sessions/sessions-service.js';
+import { SpendAccounting } from '../../src/modules/sessions/spend-accounting.js';
 
 const silentLogger = pino({ level: 'silent' });
 
@@ -61,6 +62,8 @@ export interface IntegrationAppOptions {
   monthlyBudgetUsdMicros?: number;
   ownerDailyBudgetUsdMicros?: number;
   ownerMonthlyBudgetUsdMicros?: number;
+  privateOwnerDailyBudgetUsdMicros?: number;
+  privateOwnerMonthlyBudgetUsdMicros?: number;
   llmInputUsdMicrosPerMillion?: number;
   llmOutputUsdMicrosPerMillion?: number;
   sttUsdMicrosPerMinute?: number;
@@ -74,7 +77,35 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
   const availabilityExceptionsRepository = new PrismaAvailabilityExceptionsRepository(
     options.prisma,
   );
-  const usageRepository = new PrismaUsageRepository(options.prisma);
+  const usageRepository = new PrismaUsageRepository(options.prisma, {
+    privateOwnerTurnsPerDay: options.privateOwnerTurnsPerDay,
+    publicOwnerTurnsPerDay: options.ownerTurnsPerDay,
+    privateOwnerDailyBudgetUsdMicros: options.privateOwnerDailyBudgetUsdMicros,
+    privateOwnerMonthlyBudgetUsdMicros: options.privateOwnerMonthlyBudgetUsdMicros,
+    publicOwnerDailyBudgetUsdMicros: options.ownerDailyBudgetUsdMicros,
+    publicOwnerMonthlyBudgetUsdMicros: options.ownerMonthlyBudgetUsdMicros,
+  });
+  const spendAccounting =
+    options.aiMode === 'live'
+      ? new SpendAccounting({
+          usage: usageRepository,
+          aiMode: 'live',
+          maxModelInputTokens: options.maxModelInputTokens ?? 8_000,
+          maxModelOutputTokens: options.maxModelOutputTokens ?? 256,
+          maxAudioSeconds: options.maxAudioSeconds ?? 30,
+          llmInputUsdMicrosPerMillion: options.llmInputUsdMicrosPerMillion ?? 0,
+          llmOutputUsdMicrosPerMillion: options.llmOutputUsdMicrosPerMillion ?? 0,
+          sttUsdMicrosPerMinute: options.sttUsdMicrosPerMinute ?? 0,
+          dailyBudgetUsdMicros: options.dailyBudgetUsdMicros ?? 0,
+          monthlyBudgetUsdMicros: options.monthlyBudgetUsdMicros ?? 0,
+          privateOwnerDailyBudgetUsdMicros: options.privateOwnerDailyBudgetUsdMicros ?? 1_000_000,
+          privateOwnerMonthlyBudgetUsdMicros:
+            options.privateOwnerMonthlyBudgetUsdMicros ?? 10_000_000,
+          publicOwnerDailyBudgetUsdMicros: options.ownerDailyBudgetUsdMicros ?? 1_000_000,
+          publicOwnerMonthlyBudgetUsdMicros: options.ownerMonthlyBudgetUsdMicros ?? 10_000_000,
+          reservationStaleMs: 300_000,
+        })
+      : undefined;
   const analyticsRepository = new PrismaAnalyticsRepository(options.prisma);
   const auth = createOwnerAuth({
     mode: 'test',
@@ -100,6 +131,7 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
     maxHistoryTurns: options.maxHistoryTurns ?? 8,
     maxModelOutputTokens: options.maxModelOutputTokens ?? 256,
     privateOwnerTurnsPerDay: options.privateOwnerTurnsPerDay ?? 100,
+    spendAccounting,
     offerTtlSeconds: options.offerTtlSeconds ?? 120,
     maxConcurrentTurns: options.maxConcurrentTurns ?? 4,
   });
@@ -136,17 +168,6 @@ export function buildIntegrationApp(options: IntegrationAppOptions) {
     bookingConfirmsPerDay: options.bookingConfirmsPerDay ?? 20,
     appointmentActionsPer10Min: options.appointmentActionsPer10Min ?? 20,
     globalTurnsPerDay: options.globalTurnsPerDay ?? 300,
-    aiMode: options.aiMode ?? 'mock',
-    dailyBudgetUsdMicros: options.dailyBudgetUsdMicros ?? 0,
-    monthlyBudgetUsdMicros: options.monthlyBudgetUsdMicros ?? 0,
-    ownerDailyBudgetUsdMicros: options.ownerDailyBudgetUsdMicros ?? 0,
-    ownerMonthlyBudgetUsdMicros: options.ownerMonthlyBudgetUsdMicros ?? 0,
-    maxModelInputTokens: options.maxModelInputTokens ?? 8_000,
-    maxModelOutputTokens: options.maxModelOutputTokens ?? 256,
-    maxAudioSeconds: options.maxAudioSeconds ?? 30,
-    llmInputUsdMicrosPerMillion: options.llmInputUsdMicrosPerMillion ?? 0,
-    llmOutputUsdMicrosPerMillion: options.llmOutputUsdMicrosPerMillion ?? 0,
-    sttUsdMicrosPerMinute: options.sttUsdMicrosPerMinute ?? 0,
   });
 
   const app = createApp({

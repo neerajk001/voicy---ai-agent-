@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@voice/db';
+import type { Prisma, PrismaClient } from '@voice/db';
 
 import type { UserRecord, UserRepository } from './users.js';
 
@@ -151,9 +151,50 @@ export class PrismaUserRepository implements UserRepository {
   }
 
   async deleteOwner(ownerId: string): Promise<boolean> {
-    const result = await this.prisma.user.deleteMany({ where: { id: ownerId } });
-    return result.count === 1;
+    return this.prisma.$transaction((tx) => deleteOwnerData(tx, ownerId));
   }
+
+  async deleteByClerkId(clerkId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({ where: { clerkId }, select: { id: true } });
+      if (user) {
+        await deleteOwnerData(tx, user.id);
+      }
+    });
+  }
+}
+
+async function deleteOwnerData(tx: Prisma.TransactionClient, ownerId: string): Promise<boolean> {
+  const agents = await tx.agent.findMany({ where: { ownerId }, select: { id: true } });
+  const agentIds = agents.map((agent) => agent.id);
+
+  // Appointments and booking offers restrict slot deletion, so remove both before agent cascades.
+  if (agentIds.length > 0) {
+    await tx.appointment.deleteMany({ where: { agentId: { in: agentIds } } });
+    const sessions = await tx.session.findMany({
+      where: { agentId: { in: agentIds } },
+      select: { id: true },
+    });
+    await tx.bookingOffer.deleteMany({
+      where: { sessionId: { in: sessions.map(({ id }) => id) } },
+    });
+  }
+
+  // Keep platform-wide spend totals, but remove tenant and agent keys that identify this account.
+  const personalScopeKeys = [
+    `private-owner:${ownerId}`,
+    `public-owner:${ownerId}`,
+    `spend-owner-daily:${ownerId}`,
+    `spend-owner-monthly:${ownerId}`,
+    `spend-private-owner-daily:${ownerId}`,
+    `spend-private-owner-monthly:${ownerId}`,
+    ...agentIds.map((agentId) => `public-agent:${agentId}`),
+  ];
+  await tx.spendReservationScope.deleteMany({ where: { scopeKey: { in: personalScopeKeys } } });
+  await tx.usageBucket.deleteMany({ where: { scopeKey: { in: personalScopeKeys } } });
+
+  const result = await tx.user.deleteMany({ where: { id: ownerId } });
+  return result.count === 1;
 }
 
 function toJsonSafe(value: unknown): unknown {

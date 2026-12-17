@@ -32,6 +32,7 @@ import type { AnalyticsService } from './analytics/analytics-service.js';
 import type { BookingsService } from './bookings/bookings-service.js';
 import type { PublishService } from './publish/publish-service.js';
 import { assertAudioWithinLimits } from './sessions/media.js';
+import { createRequestAbortSignal } from './sessions/request-cancellation.js';
 import { csvValue } from './csv.js';
 import type { SessionsService } from './sessions/sessions-service.js';
 import type { UserRepository } from '../adapters/repositories/users.js';
@@ -293,25 +294,39 @@ export function createOwnerRouter({
   router.post('/sessions/:sessionId/turns', upload.single('audio'), async (req, res) => {
     const { sessionId } = parseInput(sessionParamsSchema, req.params);
     const owner = requireOwner(req);
+    const cancellation = createRequestAbortSignal(req, res);
 
-    let result;
-    if (req.file) {
-      await assertAudioWithinLimits(req.file.buffer, req.file.mimetype, maxAudioSeconds);
-      const { clientTurnId } = parseInput(clientTurnIdBodySchema, req.body);
-      result = await sessions.submitTurn(owner.userId, sessionId, clientTurnId, {
-        kind: 'audio',
-        bytes: req.file.buffer,
-        mime: req.file.mimetype,
-      });
-    } else {
-      const input = parseInput(submitTextTurnRequestSchema, req.body);
-      result = await sessions.submitTurn(owner.userId, sessionId, input.clientTurnId, {
-        kind: 'text',
-        text: input.text,
-      });
+    try {
+      let result;
+      if (req.file) {
+        await assertAudioWithinLimits(req.file.buffer, req.file.mimetype, maxAudioSeconds);
+        const { clientTurnId } = parseInput(clientTurnIdBodySchema, req.body);
+        result = await sessions.submitTurn(
+          owner.userId,
+          sessionId,
+          clientTurnId,
+          {
+            kind: 'audio',
+            bytes: req.file.buffer,
+            mime: req.file.mimetype,
+          },
+          cancellation.signal,
+        );
+      } else {
+        const input = parseInput(submitTextTurnRequestSchema, req.body);
+        result = await sessions.submitTurn(
+          owner.userId,
+          sessionId,
+          input.clientTurnId,
+          { kind: 'text', text: input.text },
+          cancellation.signal,
+        );
+      }
+
+      res.status(200).json({ data: result });
+    } finally {
+      cancellation.dispose();
     }
-
-    res.status(200).json({ data: result });
   });
 
   router.get('/sessions/:sessionId', async (req, res) => {

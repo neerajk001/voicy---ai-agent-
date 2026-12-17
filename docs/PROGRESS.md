@@ -1094,3 +1094,169 @@ Known gaps / next: push this assertion correction and confirm the full GitHub CI
 - Added shared owner navigation and workspace styles in `apps/web/src/components/workspace-navigation.tsx`, `workspace-icon.tsx`, and `apps/web/src/app/workspace.css`. Updated the owner header and layout, dashboard, agents list, create screen, edit screen, and shared `agent-form.tsx`. Public landing and talk routes retain their own presentation.
 - P02/P03 UI paths and the relevant portion of P16 were verified locally. Chromium checked the create screen from 320 to 1440 pixels, lead fields, templates, keyboard disclosures, values retained on collapse, validation focus for collapsed fields, and navigation to Dashboard, Agents, and Settings. Axe reported zero violations on the default desktop and mobile create screens.
 - `pnpm format:check`, `pnpm lint`, `pnpm exec turbo run typecheck test` (118 unit tests), `pnpm --filter @voice/web build`, and `git diff --check` passed. Live sign-in, persistent draft creation, and database-backed integration were outside the browser fixture. Live release validation remains tracked under M07.
+
+## Remediation R44 — exclude deployment env files from Docker images (2026-12-17)
+
+Changed:
+- `.dockerignore` now excludes nested `.env`/`.env.*` files, including `infra/env/api.env`, and the untracked demo/staging directories from Docker build contexts. Those source folders remain untouched in the working tree.
+- The API Dockerfile fails if `infra/env/api.env` is present after context copy.
+- CI creates a non-secret sentinel at that path, builds the API image, and checks the path is absent from the image.
+
+Checks:
+- `git diff --check` → success (Git reported only line-ending normalization notices).
+- Direct `prettier --check` on the changed workflow/docs → success; `eslint .` → success; direct web TypeScript check → success; direct Next production build → success.
+- Root `pnpm` gates failed before execution with the existing Corepack `EPERM` rename error. Turbo typecheck had cached passes for the other workspaces but could not launch the web package script through `pnpm`.
+- Local API image verification was blocked: the first build could not access the Docker Buildx lock; retrying with Docker access found the Docker Desktop Linux engine is not running. No image was built or inspected locally.
+- Unit, integration, evaluation and E2E tests were not run in this slice. The CI sentinel/image check is pending a CI run.
+
+Known gaps / next: confirm the sentinel/image check in CI. Continue with live inference cost ceilings and per-turn usage attribution for both private and public sessions; keep M07 blocked until owner-approved provider/auth/deployment validation passes.
+
+## Remediation R45 — shared private/public spend controls (2026-12-17)
+
+Changed:
+- Added `SpendReservation` and scope snapshots with an additive database migration. Atomic multi-scope reserve, idempotent settle/release, and stale reservation recovery now run in one transaction.
+- Added one spend service for both private playground and public turns. It reserves platform plus owner daily/monthly caps before providers, charges measured token use, and conservatively settles the reserve after ambiguous provider failures.
+- Persisted estimated cost on successful and billable failed turns; Settings now shows private and public current-day/month reservations, actuals, limits, and remaining budget.
+- Updated production config requirements, environment examples, integration app wiring, table cleanup, and ADR-96. Added unit cases for denial, cache retries, provider failure, reconciliation, stale recovery and summary aggregation, plus a PostgreSQL concurrency integration test.
+
+Acceptance covered locally: private and public live turns share the same platform budget; owner budgets are independent by mode; budget denial happens before `beginTurn` and providers; reservations settle once across retries; per-turn estimates and owner summaries include private and public spend.
+
+Checks:
+- `eslint .` and Prettier checks on changed source/docs → success.
+- API build/typecheck, web typecheck, web production build and contract build → success.
+- API unit suite → 68 tests passed across 14 files.
+- PostgreSQL integration suite → 56 tests skipped because `TEST_DATABASE_URL` is not configured. The concurrent reservation case is included and will run in the isolated CI/database environment.
+- Prisma schema validation and Prisma Client generation → success (no database connection).
+- `git diff --check` → success (only Git's LF-to-CRLF normalization notices).
+- Live provider usage and billing reconciliation were not exercised.
+
+Known gaps / next: rerun the focused/full local gates after the final test edits; confirm the PostgreSQL concurrency test in CI or with an isolated `TEST_DATABASE_URL`. The next implementation slice is R46 (production mock-STT guard and enforced input token ceiling). Live calls and deployment remain blocked pending owner authorization.
+
+## Remediation R46 — production STT and model input guards (2026-12-17)
+
+Changed:
+- Production live mode now rejects mock STT. Live prices and budgets are bounded to safe integer ranges, and model usage metadata is accepted only when token counts are safe nonnegative integers.
+- The OpenAI adapter estimates each full serialized Responses request, including tools and continuation payloads, with UTF-8 byte length plus a 512-token margin. It removes oldest complete history pairs to fit, preserves current user input, and returns HTTP 413 before the network/provider-attempt hook when the remaining body exceeds `MAX_MODEL_INPUT_TOKENS`.
+- LLM adapters now signal provider attempts immediately before external requests, after local preflight.
+
+Acceptance covered locally: P17 production mock-STT guard; E24 oldest-pair context trimming; oversized initial and continuation requests fail before provider calls; locally rejected requests release their spend reservations.
+
+Checks:
+- Voice-engine build and unit suite → success; 25 tests passed.
+- API build and unit suite → success; 70 tests passed.
+- Full ESLint and changed-file Prettier checks → success.
+- PostgreSQL integration suite → 56 tests skipped because `TEST_DATABASE_URL` is not configured.
+
+Known gap at the time: `docs/06-VOICE-ENGINE.md` calls for a model-aware tokenizer. The local follow-up below closes the byte-estimator implementation gap. Comparing local estimates with actual provider usage still requires an approved staging smoke.
+
+## Remediation R47 — fail-closed audio and turn cancellation (2026-12-17)
+
+Changed:
+- `apps/api/src/modules/sessions/media.ts` checks supported audio magic bytes against declared MIME, parses metadata, rejects malformed or unverifiable duration, and rejects recordings beyond the configured maximum before session turn or spend reservation.
+- Both owner and public turn routes create a disconnect signal and pass it into `SessionsService`; request abort and premature response close reach the engine's composed provider signal.
+- `packages/voice-engine/src/orchestrator.ts` classifies external aborts as `REQUEST_CANCELLED`, checks cancellation around STT/LLM/tool work, and does not return a successful result after cancellation. Provider ambiguity remains conservatively charged by R45 accounting.
+- Private and public playgrounds abort turn fetches on end/unmount and use a generation counter to ignore stale results after restart.
+- Added focused audio signature/duration, request-disconnect, and engine cancellation unit tests. Updated the audio integration fixture and added mismatch/over-duration route cases for the isolated DB suite.
+- Updated API, voice-engine and security contracts, remediation status, and ADR-98.
+
+Checks:
+- API unit suite → 78 tests passed across 16 files.
+- Voice-engine unit suite → 26 tests passed across 3 files.
+- API TypeScript build, web TypeScript check, and web production build → success.
+- Full ESLint, changed-file Prettier checks, and `git diff --check` → success.
+- PostgreSQL-backed integration tests → not run because `TEST_DATABASE_URL` is not configured; added route cases remain pending that environment.
+- No real provider calls or browser-recorded live audio were exercised.
+
+Known gaps / next: verify browser-produced audio across supported MediaRecorder containers and confirm the route cases with `TEST_DATABASE_URL`; R46's tokenizer estimate now has a local model-family implementation, while provider-usage calibration and R45's PostgreSQL concurrency check remain release gaps. Next implementation slice: R48 notification delivery and operational visibility. Live provider, credentials, deployment and customer-data checks remain owner-controlled.
+
+## Remediation R48 — SMTP delivery and operational visibility (2026-12-17)
+
+Changed:
+- Added pinned Nodemailer 10.6.7 and `SmtpEmailProvider`. The adapter sends plain-text outbox messages, requires authenticated config, enforces implicit TLS or STARTTLS, applies bounded connection/greeting/socket timeouts, and never verifies or sends at server startup.
+- `EMAIL_DELIVERY_MODE=smtp` now fails config validation without SMTP host, user, password, and sender. Added port/TLS settings to both environment examples; production public access remains blocked unless SMTP mode and all fields are configured.
+- Notification provider errors are persisted only as safe error classes; recipient, SMTP response text, and message content are omitted from error logs. Notification and retention failures emit structured error events for an operator's log alert routing.
+- Added `notifications:status`, a read-only operator command that reports outbox counts and recent terminal failure IDs/types/attempts without recipient or error text.
+- Added tests for config fail-closed behavior, SMTP message mapping/error propagation, sanitized outbox failure alerts, and retention alert events. Updated deployment and security runbooks plus ADR-99.
+
+Checks:
+- API unit suite → 82 tests passed across 17 files.
+- API TypeScript build → success.
+- Full ESLint, changed-file Prettier checks, and `git diff --check` → success.
+- No SMTP network connection or message send was attempted.
+
+Known gaps / next: enter owner-approved SMTP credentials in the secret store, route structured error events to the actual alert destination, and run an approved delivery smoke before public production. The status command needs a database to run. Next implementation slice: R49 supply-chain and single-instance capacity controls.
+
+## Remediation R49 — supply chain, deployment gate, and capacity recovery (2026-12-17)
+
+Changed:
+- Pinned Node 22.24.0 and the PostgreSQL 17.12 test service to immutable image digests; CI GitHub Actions references now use reviewed commit SHAs.
+- CI builds API and web OCI archives from the tested commit with BuildKit SBOM and provenance attestations, then scans those same outputs with Trivy for fixed critical/high vulnerabilities. Archives remain ephemeral; no registry or public artifact destination was selected.
+- Removed the successful-main-CI auto-deploy trigger. Production deploy is manual through the existing protected environment.
+- Strengthened process-limiter unit checks for idempotent release and full capacity recovery, and extended the PostgreSQL integration case to acquire capacity again after an initial turn drains.
+- Updated deployment, audit, remediation, and decision records. The API remains intentionally single-instance until shared concurrency control exists.
+
+Checks:
+- API unit suite → 82 tests passed across 17 files, including the process concurrency limiter release case.
+- API TypeScript build and typecheck → success.
+- Full ESLint → success; Prettier check for changed workflow, test, and Markdown files → success. Dockerfiles were excluded because this repository's Prettier has no Dockerfile parser.
+- `git diff --check` → success (Git printed only repository-wide LF-to-CRLF working-copy notices).
+- PostgreSQL integration suite → blocked because `TEST_DATABASE_URL` is not configured; `node scripts/test-integration.mjs` exits with the explicit required-variable message. The added recovery assertion remains unverified locally.
+- CI OCI build, SBOM/provenance, and Trivy scan → pending CI run. Local `docker version` confirms the Docker Desktop Linux engine is unavailable, so no image build or scan ran.
+- No load/soak, artifact publication, SMTP, provider, or deployment action was run.
+- No image was published, and no deployment or load test was run.
+
+Known gaps / next: run all local gates and observe the CI image scan; review/fix any actionable findings. Run target-sized staging load/soak and measure throughput, p95, errors, CPU/memory, DB connections and spend before adjusting limits. Durable attestation storage, registry choice and image retention require an owner-selected destination. Live credentials, staging and public release remain owner-controlled.
+
+## Remediation R50 — privacy and identity lifecycle (2026-12-17)
+
+Changed:
+- Replaced the generic privacy copy with notice v2, which names the current live providers, describes audio/text/booking/log handling, distinguishes owner workspace-data deletion from Clerk identity deletion, and displays the configured operator, privacy contact, transcript retention, and booking retention.
+- Public consent copy now describes the live Groq transcription and OpenAI reply path before the consent checkbox. Public production fails closed unless an operator name and valid privacy contact are configured.
+- Added a raw-body Clerk webhook endpoint using Clerk's signature verifier. Verified `user.deleted` events transactionally delete appointments and offers before referenced slots, cascade workspace data, and remove owner/agent usage scopes while preserving platform totals; production Clerk auth requires the signing secret.
+- Added tests for raw-body verification injection, deletion replay, invalid signatures and unrelated events. Bumped the shared notice version so new consent records identify the updated text.
+- Added `docs/PRIVACY-REVIEW.md` with the verified data map and owner decisions for identity, provider terms, backup/log retention, incident ownership and request handling. Clerk account merges remain unsupported and must stay disabled.
+
+Checks:
+- API unit suite → 87 tests passed across 18 files.
+- Contracts build, API TypeScript build/typecheck, web typecheck and web production build → success.
+- Full ESLint and changed-file Prettier checks → success; `git diff --check` → success with line-ending notices only.
+- PostgreSQL-backed tenant-isolation and lifecycle integration suite → blocked because `TEST_DATABASE_URL` is not configured. Added coverage for appointment/offer deletion ordering and owner usage-scope cleanup remains pending CI/database execution.
+- The Clerk verifier is injected in unit tests; no real Clerk secret, webhook delivery, account deletion or replay was exercised.
+- No backup restore, legal review, incident-channel setup, SMTP or provider call was performed.
+
+Known gaps / next: owner must enter the real service operator/contact, approve notice and provider/legal disclosures, configure Clerk's `user.deleted` webhook and verify it in staging, disable Clerk merge operations until supported, set backup/log retention and test restore, and assign primary/backup incident owners. Next milestone: R51 release validation. Public production remains blocked until these owner-controlled checks and all local release gates pass.
+
+## Remediation R51 — release validation preparation (2026-12-17)
+
+Changed:
+- Prepared `docs/RELEASE-CHECKLIST.md` with exact local gate results, blocked/unrun gates, evidence requirements, and approval fields. It records that the candidate working tree is uncommitted and is not a release artifact.
+- Updated the remediation plan and deployment runbook to use the checklist for an exact reviewed SHA.
+
+Observed local results: 87 API unit tests, API build/typecheck, contracts build, web typecheck/build, ESLint, changed-file Prettier check, and `git diff --check` pass.
+
+Blocked/not run: PostgreSQL integration (no `TEST_DATABASE_URL`), Docker image scan (Linux engine unavailable), full CI/E2E, live Clerk/provider/SMTP checks, target HTTPS/proxy/migration/backup/rollback, and sized load/soak. No production deployment, provider call, message send, or database migration was attempted.
+
+Known gaps / next: R51 can only close after an immutable CI pass, isolated PostgreSQL suite, owner-approved staging credentials/environment, backup restore, HTTPS/proxy and rollback evidence, measured capacity, and completed privacy/incident approvals. R52 commercial foundations remain deferred by V1.0 scope.
+
+## Remediation R46 follow-up — model-aware tokenizer (2026-12-17)
+
+Changed:
+- Added the pinned `js-tiktoken` 1.0.21 dependency. The OpenAI adapter counts the complete serialized Responses body in 512-character chunks with the verified model-family encoding (`o200k_base` for mapped GPT-5, GPT-4.1, GPT-4o, and o-series families; `cl100k_base` for mapped GPT-4 and GPT-3.5 families), adding two tokens per chunk boundary and the existing 512-token formatting reserve.
+- Unknown/custom model families require `OPENAI_TOKENIZER_ENCODING`; a configured encoding that conflicts with a known family fails startup. The deployment environment example explicitly pairs `gpt-5.4-mini` with `o200k_base`.
+- Capped `MAX_HISTORY_TURNS` at the documented eight successful turns so configuration cannot expand model-side tokenization work beyond the voice-engine contract.
+- Context trimming still removes oldest complete history pairs and preserves current input. Initial and continuation requests use the same model-aware preflight before the provider-attempt callback.
+- Updated voice-engine guidance, environment docs, the remediation plan, release checklist, and ADR-102.
+
+Checks:
+- Voice-engine unit suite → 29 tests passed across 3 files.
+- API unit suite → 89 tests passed across 18 files.
+- Voice-engine build and typecheck; API production build and typecheck → success.
+- `pnpm install --frozen-lockfile --offline --ignore-scripts` with pnpm 10.32.1 → success; this verifies lock consistency using the existing cache, not a fresh network install.
+- `OPENAI_TOKENIZER_ENCODING` config validation and tokenizer mapping/mismatch cases are covered.
+- The chunked estimate is asserted to be at least the full-string tokenizer count on a representative multilingual request; a 10,000-character repeated-string input is rejected before provider work within the test timeout.
+- The initial full-string implementation exceeded the 5-second test timeout on that pathological fixture; bounded chunk counting resolved it, and the retained large-input regression test now passes.
+- Full ESLint, changed-source/docs Prettier check, and `git diff --check` → success; Git reported only LF-to-CRLF working-copy notices. Dotenv examples were excluded because Prettier has no parser for them.
+- PostgreSQL integration → not rerun because `TEST_DATABASE_URL` remains unset.
+- No live provider calls were made. Provider-reported usage comparison remains a staging release gate.
+
+Known gaps / next: compare local estimates with actual `input_tokens` using owner-approved staging requests; rerun PostgreSQL integration, CI image scan, and other R51 release gates in their required environments. R52 commercial foundations remain deferred by V1.0 scope.

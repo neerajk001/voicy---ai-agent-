@@ -11,6 +11,16 @@ export interface MappedError {
 
 const ENGINE_ERRORS: Record<EngineError['code'], MappedError> = {
   INVALID_INPUT: { status: 400, code: 'INVALID_INPUT', message: 'Invalid input' },
+  REQUEST_CANCELLED: {
+    status: 499,
+    code: 'REQUEST_CANCELLED',
+    message: 'The request was cancelled',
+  },
+  INPUT_TOO_LARGE: {
+    status: 413,
+    code: 'INPUT_TOO_LARGE',
+    message: 'Conversation exceeds the configured model input limit',
+  },
   NO_SPEECH: { status: 422, code: 'NO_SPEECH', message: 'No speech detected' },
   UNSUPPORTED_AUDIO: { status: 415, code: 'UNSUPPORTED_AUDIO', message: 'Unsupported audio type' },
   TURN_TIMEOUT: { status: 504, code: 'TURN_TIMEOUT', message: 'The turn timed out' },

@@ -9,6 +9,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "notifications:status": "tsx src/scripts/notification-status.ts",
     "retention": "tsx src/scripts/retention.ts",
     "test": "vitest run"
   },
@@ -21,6 +22,7 @@
     "groq-sdk": "1.6.0",
     "multer": "2.5.0",
     "music-metadata": "13.0.1",
+    "nodemailer": "10.6.7",
     "openai": "7.63.0",
     "pino": "10.4.0",
     "zod": "4.6.7"

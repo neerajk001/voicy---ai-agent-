@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:17.12-alpine3.25@sha256:92cf783251e15ab4849b717fed7a9ee04a1044e324113c2af1464316750855fd
         env:
           POSTGRES_USER: voice
           POSTGRES_PASSWORD: voice
@@ -26,11 +26,11 @@ jobs:
       DATABASE_URL: postgresql://voice:voice@localhost:5432/voice_studio?schema=public
       TEST_DATABASE_URL: postgresql://voice:voice@localhost:5432/voice_studio_test?schema=public
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: pnpm/action-setup@41ff72655975bd51cab0327fa583b6e92b6d3061 # v4.2.0
         with:
           version: 10.32.1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: .nvmrc
           cache: pnpm
@@ -47,3 +47,52 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:e2e
+      - name: Verify deployment env file stays out of the API image
+        run: |
+          set -euo pipefail
+          if [ -e infra/env/api.env ]; then
+            echo "Unexpected infra/env/api.env already exists in the CI checkout" >&2
+            exit 1
+          fi
+          mkdir -p infra/env
+          printf '%s\n' 'CODEX_DOCKER_CONTEXT_SENTINEL=not-a-secret' > infra/env/api.env
+          trap 'rm -f infra/env/api.env' EXIT
+          docker build -f infra/docker/api.Dockerfile -t voice-api:context-audit .
+          docker run --rm --entrypoint sh voice-api:context-audit -c \
+            'test ! -e /app/infra/env/api.env'
+      - name: Build API and web OCI images with SBOM and provenance
+        env:
+          API_ARCHIVE: ${{ runner.temp }}/voice-api.oci.tar
+          WEB_ARCHIVE: ${{ runner.temp }}/voice-web.oci.tar
+        run: |
+          set -euo pipefail
+          docker buildx build \
+            --platform linux/amd64 \
+            --file infra/docker/api.Dockerfile \
+            --provenance=mode=max \
+            --sbom=true \
+            --output "type=oci,dest=${API_ARCHIVE}" .
+          docker buildx build \
+            --platform linux/amd64 \
+            --file infra/docker/web.Dockerfile \
+            --provenance=mode=max \
+            --sbom=true \
+            --output "type=oci,dest=${WEB_ARCHIVE}" .
+      - name: Scan API OCI image for fixed high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ runner.temp }}/voice-api.oci.tar
+          scan-type: image
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
+      - name: Scan web OCI image for fixed high and critical vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          input: ${{ runner.temp }}/voice-web.oci.tar
+          scan-type: image
+          format: table
+          exit-code: '1'
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH

@@ -144,6 +144,37 @@ model UsageBucket {
   @@unique([scopeKey, windowKind, windowStart])
 }
 
+enum SpendReservationStatus {
+  PENDING
+  SETTLED
+  RELEASED
+}
+
+model SpendReservation {
+  id             String                  @id @db.Uuid
+  reservedMicros BigInt
+  actualMicros   BigInt?
+  status         SpendReservationStatus  @default(PENDING)
+  createdAt      DateTime                @default(now()) @db.Timestamptz(3)
+  settledAt      DateTime?               @db.Timestamptz(3)
+
+  scopes SpendReservationScope[]
+
+  @@index([status, createdAt])
+}
+
+model SpendReservationScope {
+  reservationId String   @db.Uuid
+  scopeKey      String   @db.VarChar(128)
+  windowKind    String   @db.VarChar(16)
+  windowStart   DateTime @db.Timestamptz(3)
+
+  reservation SpendReservation @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+
+  @@id([reservationId, scopeKey, windowKind, windowStart])
+  @@index([scopeKey, windowKind, windowStart])
+}
+
 model Slot {
   id        String   @id @default(uuid()) @db.Uuid
   agentId   String   @db.Uuid

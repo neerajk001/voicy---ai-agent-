@@ -312,7 +312,7 @@ export class PrismaSessionsRepository implements SessionsRepository {
 
   async finalizeTurnFailed(
     turnId: string,
-    data: { inputText: string | null; errorCode: string },
+    data: { inputText: string | null; errorCode: string; estimatedCostMicros?: bigint | null },
     now: Date,
   ): Promise<boolean> {
     const result = await this.prisma.turn.updateMany({
@@ -321,6 +321,7 @@ export class PrismaSessionsRepository implements SessionsRepository {
         status: 'FAILED',
         errorCode: data.errorCode,
         inputText: data.inputText,
+        estimatedCostMicros: data.estimatedCostMicros ?? null,
         finishedAt: now,
       },
     });

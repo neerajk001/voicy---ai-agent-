@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { uuidSchema } from './agent.js';
 import { DATE_PATTERN, parseLocalDate } from './time.js';
 
-export const PUBLIC_NOTICE_VERSION = '1';
+export const PUBLIC_NOTICE_VERSION = '2';
 
 const dateSchema = z
   .string()
@@ -130,8 +130,12 @@ export interface UsageSummary {
   estimatedCostMicros: string;
   publicReservedMicros: string;
   publicActualMicros: string;
+  privateReservedMicros: string;
+  privateActualMicros: string;
   publicDailySpend: UsageSpendSummary;
   publicMonthlySpend: UsageSpendSummary;
+  privateDailySpend: UsageSpendSummary;
+  privateMonthlySpend: UsageSpendSummary;
   privateDailyTurns: UsageLimitSummary;
   publicDailyTurns: UsageLimitSummary;
 }

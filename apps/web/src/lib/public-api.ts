@@ -68,11 +68,13 @@ export function submitTextTurn(
   sessionId: string,
   clientTurnId: string,
   text: string,
+  signal?: AbortSignal,
 ): Promise<TurnSubmissionResult> {
   return fetch(`/api/v1/sessions/${sessionId}/turns`, {
     method: 'POST',
     headers: auth(token, { 'content-type': 'application/json' }),
     body: JSON.stringify({ clientTurnId, text }),
+    signal,
   }).then((response) => parseResponse<TurnSubmissionResult>(response));
 }
 
@@ -81,6 +83,7 @@ export function submitAudioTurn(
   sessionId: string,
   clientTurnId: string,
   audio: Blob,
+  signal?: AbortSignal,
 ): Promise<TurnSubmissionResult> {
   const form = new FormData();
   form.append('clientTurnId', clientTurnId);
@@ -89,6 +92,7 @@ export function submitAudioTurn(
     method: 'POST',
     headers: auth(token),
     body: form,
+    signal,
   }).then((response) => parseResponse<TurnSubmissionResult>(response));
 }
 

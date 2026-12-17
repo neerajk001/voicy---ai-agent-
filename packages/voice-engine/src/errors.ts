@@ -1,5 +1,7 @@
 export type EngineErrorCode =
   | 'INVALID_INPUT'
+  | 'REQUEST_CANCELLED'
+  | 'INPUT_TOO_LARGE'
   | 'NO_SPEECH'
   | 'UNSUPPORTED_AUDIO'
   | 'TURN_TIMEOUT'

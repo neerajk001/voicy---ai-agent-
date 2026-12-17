@@ -31,10 +31,12 @@ import { PrismaBookingsRepository } from './adapters/repositories/prisma-booking
 import { PrismaSessionsRepository } from './adapters/repositories/prisma-sessions.js';
 import { PrismaUsageRepository } from './adapters/repositories/usage.js';
 import { PrismaUserRepository } from './adapters/repositories/prisma-users.js';
+import { SmtpEmailProvider } from './adapters/providers/smtp-email.js';
 import { createApp } from './app.js';
 import { ConfigError, loadConfig, loadEnvFiles, type AppConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { createOwnerAuth } from './middleware/auth.js';
+import { createClerkWebhookRouter } from './modules/identity/clerk-webhook-router.js';
 import { AgentsService } from './modules/agents/agents-service.js';
 import { AvailabilityService } from './modules/availability/availability-service.js';
 import { AnalyticsService } from './modules/analytics/analytics-service.js';
@@ -46,6 +48,7 @@ import { PublishService } from './modules/publish/publish-service.js';
 import { PrismaRetentionStore, RetentionService } from './modules/retention/retention-service.js';
 import { RetentionScheduler } from './modules/retention/scheduler.js';
 import { SessionsService } from './modules/sessions/sessions-service.js';
+import { SpendAccounting } from './modules/sessions/spend-accounting.js';
 
 loadEnvFiles();
 const config = loadConfig();
@@ -79,6 +82,27 @@ const usageRepository = prisma
       publicOwnerTurnsPerDay: config.publicOwnerTurnsPerDay,
       publicOwnerDailyBudgetUsdMicros: config.publicOwnerDailyBudgetUsdMicros,
       publicOwnerMonthlyBudgetUsdMicros: config.publicOwnerMonthlyBudgetUsdMicros,
+      privateOwnerDailyBudgetUsdMicros: config.privateOwnerDailyBudgetUsdMicros,
+      privateOwnerMonthlyBudgetUsdMicros: config.privateOwnerMonthlyBudgetUsdMicros,
+    })
+  : null;
+const spendAccounting = usageRepository
+  ? new SpendAccounting({
+      usage: usageRepository,
+      aiMode: config.aiMode,
+      maxModelInputTokens: config.maxModelInputTokens,
+      maxModelOutputTokens: config.maxModelOutputTokens,
+      maxAudioSeconds: config.maxAudioSeconds,
+      llmInputUsdMicrosPerMillion: config.llmInputUsdMicrosPerMillion,
+      llmOutputUsdMicrosPerMillion: config.llmOutputUsdMicrosPerMillion,
+      sttUsdMicrosPerMinute: config.sttUsdMicrosPerMinute,
+      dailyBudgetUsdMicros: config.dailyBudgetUsdMicros,
+      monthlyBudgetUsdMicros: config.monthlyBudgetUsdMicros,
+      privateOwnerDailyBudgetUsdMicros: config.privateOwnerDailyBudgetUsdMicros,
+      privateOwnerMonthlyBudgetUsdMicros: config.privateOwnerMonthlyBudgetUsdMicros,
+      publicOwnerDailyBudgetUsdMicros: config.publicOwnerDailyBudgetUsdMicros,
+      publicOwnerMonthlyBudgetUsdMicros: config.publicOwnerMonthlyBudgetUsdMicros,
+      reservationStaleMs: Math.max(config.turnLeaseMs + 60_000, 300_000),
     })
   : null;
 const analyticsRepository = prisma ? new PrismaAnalyticsRepository(prisma) : null;
@@ -132,6 +156,7 @@ const sessionsService =
         privateOwnerTurnsPerDay: config.privateOwnerTurnsPerDay,
         offerTtlSeconds: config.offerTtlSeconds,
         maxConcurrentTurns: config.maxConcurrentTurns,
+        spendAccounting: spendAccounting ?? undefined,
       })
     : null;
 const publishService =
@@ -194,17 +219,6 @@ const publicService =
         bookingConfirmsPerDay: config.publicBookingConfirmsPerDay,
         appointmentActionsPer10Min: config.publicAppointmentActionsPer10Min,
         globalTurnsPerDay: config.globalTurnsPerDay,
-        aiMode: config.aiMode,
-        dailyBudgetUsdMicros: config.dailyBudgetUsdMicros,
-        monthlyBudgetUsdMicros: config.monthlyBudgetUsdMicros,
-        ownerDailyBudgetUsdMicros: config.publicOwnerDailyBudgetUsdMicros,
-        ownerMonthlyBudgetUsdMicros: config.publicOwnerMonthlyBudgetUsdMicros,
-        maxModelInputTokens: config.maxModelInputTokens,
-        maxModelOutputTokens: config.maxModelOutputTokens,
-        maxAudioSeconds: config.maxAudioSeconds,
-        llmInputUsdMicrosPerMillion: config.llmInputUsdMicrosPerMillion,
-        llmOutputUsdMicrosPerMillion: config.llmOutputUsdMicrosPerMillion,
-        sttUsdMicrosPerMinute: config.sttUsdMicrosPerMinute,
       })
     : null;
 
@@ -219,6 +233,10 @@ const publicRouter = publicService
 
 const clerkAuth: RequestHandler | null =
   config.authMode === 'clerk' && clerkConfigured ? clerkMiddleware() : null;
+const clerkWebhookRouter =
+  users && config.clerkWebhookSigningSecret
+    ? createClerkWebhookRouter({ users, signingSecret: config.clerkWebhookSigningSecret })
+    : null;
 
 const app = createApp({
   logger,
@@ -231,6 +249,7 @@ const app = createApp({
   },
   apiRouter,
   publicRouter,
+  clerkWebhookRouter,
   clerkMiddleware: clerkAuth,
   trustProxy: config.trustProxy,
   appOrigin: config.appOrigin,
@@ -253,9 +272,7 @@ const notificationScheduler = prisma
   ? new AppointmentNotificationScheduler({
       repository: new PrismaAppointmentNotificationRepository(prisma),
       provider:
-        config.emailDeliveryMode === 'mock'
-          ? new MockEmailProvider()
-          : createEmailProvider(config.emailDeliveryMode),
+        config.emailDeliveryMode === 'mock' ? new MockEmailProvider() : createEmailProvider(config),
       intervalMs: config.notificationIntervalSeconds * 1_000,
       logger,
     })
@@ -336,6 +353,8 @@ function createVoiceProviders(current: AppConfig): { stt: STTProvider; llm: LLMP
     client: llmClient,
     model: assertLiveModelConfigured(current.openaiModel),
     maxOutputTokens: current.maxModelOutputTokens,
+    maxInputTokens: current.maxModelInputTokens,
+    tokenizerEncoding: current.openaiTokenizerEncoding,
   });
 
   if (current.sttProvider === 'mock') {
@@ -360,11 +379,16 @@ function createVoiceProviders(current: AppConfig): { stt: STTProvider; llm: LLMP
   };
 }
 
-function createEmailProvider(mode: AppConfig['emailDeliveryMode']): DisabledEmailProvider {
-  if (mode === 'smtp') {
-    throw new Error(
-      'EMAIL_DELIVERY_MODE=smtp is reserved for the owner-approved provider integration; configure disabled or mock for local work',
-    );
+function createEmailProvider(current: AppConfig) {
+  if (current.emailDeliveryMode === 'smtp') {
+    return new SmtpEmailProvider({
+      host: requireEnv(current.smtpHost, 'SMTP_HOST'),
+      port: current.smtpPort,
+      secure: current.smtpSecure,
+      user: requireEnv(current.smtpUser, 'SMTP_USER'),
+      password: requireEnv(current.smtpPassword, 'SMTP_PASSWORD'),
+      from: requireEnv(current.smtpFrom, 'SMTP_FROM'),
+    });
   }
   return new DisabledEmailProvider();
 }

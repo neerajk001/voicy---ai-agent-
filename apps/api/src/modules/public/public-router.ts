@@ -17,6 +17,7 @@ import {
 
 import { invalidInput } from '../../errors.js';
 import { assertAudioWithinLimits } from '../sessions/media.js';
+import { createRequestAbortSignal } from '../sessions/request-cancellation.js';
 import { createPublicSessionAuth, requirePublicSession } from './public-auth.js';
 import type { PublicService } from './public-service.js';
 
@@ -121,25 +122,43 @@ export function createPublicRouter(options: PublicRouterOptions): Router {
       if (session.id !== sessionId) {
         throw invalidInput();
       }
+      const cancellation = createRequestAbortSignal(req, res);
 
-      let result;
-      if (req.file) {
-        await assertAudioWithinLimits(req.file.buffer, req.file.mimetype, options.maxAudioSeconds);
-        const { clientTurnId } = parseInput(clientTurnIdBodySchema, req.body);
-        result = await options.public.submitTurn(session, session.ip, clientTurnId, {
-          kind: 'audio',
-          bytes: req.file.buffer,
-          mime: req.file.mimetype,
-        });
-      } else {
-        const input = parseInput(submitTextTurnRequestSchema, req.body);
-        result = await options.public.submitTurn(session, session.ip, input.clientTurnId, {
-          kind: 'text',
-          text: input.text,
-        });
+      try {
+        let result;
+        if (req.file) {
+          await assertAudioWithinLimits(
+            req.file.buffer,
+            req.file.mimetype,
+            options.maxAudioSeconds,
+          );
+          const { clientTurnId } = parseInput(clientTurnIdBodySchema, req.body);
+          result = await options.public.submitTurn(
+            session,
+            session.ip,
+            clientTurnId,
+            {
+              kind: 'audio',
+              bytes: req.file.buffer,
+              mime: req.file.mimetype,
+            },
+            cancellation.signal,
+          );
+        } else {
+          const input = parseInput(submitTextTurnRequestSchema, req.body);
+          result = await options.public.submitTurn(
+            session,
+            session.ip,
+            input.clientTurnId,
+            { kind: 'text', text: input.text },
+            cancellation.signal,
+          );
+        }
+
+        res.status(200).json({ data: result });
+      } finally {
+        cancellation.dispose();
       }
-
-      res.status(200).json({ data: result });
     },
   );
 

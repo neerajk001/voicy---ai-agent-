@@ -44,7 +44,12 @@ export class MockLanguageModel implements LLMProvider {
     this.reply = options.reply ?? defaultMockReply;
   }
 
-  async start(request: ModelRequest, _signal: AbortSignal): Promise<ModelStep> {
+  async start(
+    request: ModelRequest,
+    _signal: AbortSignal,
+    onProviderCall?: () => void,
+  ): Promise<ModelStep> {
+    onProviderCall?.();
     return {
       text: this.reply(request),
       calls: [],
@@ -56,7 +61,9 @@ export class MockLanguageModel implements LLMProvider {
     _step: ModelStep,
     _results: ToolResult[],
     _signal: AbortSignal,
+    onProviderCall?: () => void,
   ): Promise<ModelStep> {
+    onProviderCall?.();
     return {
       text: 'This mock model does not execute tools.',
       calls: [],

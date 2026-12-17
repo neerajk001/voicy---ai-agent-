@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { BookingContact, BookingReceipt, OfferDto, SlotDto } from '@voice/contracts';
 import Link from 'next/link';
-import { useCallback, useEffect, useReducer, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
 
 import { BookingOfferCard } from '@/components/booking/booking-offer-card';
 import { MicButton } from '@/components/voice/mic-button';
@@ -52,6 +52,8 @@ export function TalkClient({ slug }: { slug: string }) {
   const [rescheduleSlots, setRescheduleSlots] = useState<SlotDto[] | null>(null);
   const [rescheduleBusy, setRescheduleBusy] = useState(false);
   const [clockMs, setClockMs] = useState(() => Date.now());
+  const activeTurnController = useRef<AbortController | null>(null);
+  const turnGeneration = useRef(0);
   const display = useQuery({
     queryKey: ['public-agent', slug],
     queryFn: () => getPublicAgent(slug),
@@ -107,25 +109,47 @@ export function TalkClient({ slug }: { slug: string }) {
     });
   }, []);
 
+  const cancelPendingTurn = useCallback(() => {
+    turnGeneration.current += 1;
+    activeTurnController.current?.abort();
+    activeTurnController.current = null;
+  }, []);
+
   const handleRecorded = useCallback(
     async (audio: RecordedAudio) => {
       if (!session) {
         return;
       }
       dispatch({ type: 'STOP_AND_PROCESS' });
+      const controller = new AbortController();
+      cancelPendingTurn();
+      const generation = turnGeneration.current;
+      activeTurnController.current = controller;
       try {
+        if (controller.signal.aborted || generation !== turnGeneration.current) {
+          return;
+        }
         const result = await submitAudioTurn(
           session.token,
           session.id,
           crypto.randomUUID(),
           audio.blob,
+          controller.signal,
         );
-        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        }
       } catch (caught) {
-        handleError(caught);
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          handleError(caught);
+        }
+      } finally {
+        if (activeTurnController.current === controller) {
+          activeTurnController.current = null;
+        }
       }
     },
-    [finishTurn, handleError, session],
+    [cancelPendingTurn, finishTurn, handleError, session],
   );
 
   const recorder = useRecorder({
@@ -146,6 +170,7 @@ export function TalkClient({ slug }: { slug: string }) {
     if (!agreed) {
       return;
     }
+    cancelPendingTurn();
     setStarting(true);
     setError(null);
     try {
@@ -169,9 +194,10 @@ export function TalkClient({ slug }: { slug: string }) {
     } finally {
       setStarting(false);
     }
-  }, [agreed, slug]);
+  }, [agreed, cancelPendingTurn, slug]);
 
   const handleEnd = useCallback(async () => {
+    cancelPendingTurn();
     recorder.cancel();
     cancelSpeech();
     dispatch({ type: 'END' });
@@ -185,7 +211,7 @@ export function TalkClient({ slug }: { slug: string }) {
     setEnded(true);
     setOffer(null);
     setRescheduleSlots(null);
-  }, [cancelSpeech, recorder, session]);
+  }, [cancelPendingTurn, cancelSpeech, recorder, session]);
 
   const handleTextSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -197,15 +223,36 @@ export function TalkClient({ slug }: { slug: string }) {
       cancelSpeech();
       dispatch({ type: 'TEXT_SUBMIT' });
       setInput('');
+      const controller = new AbortController();
+      cancelPendingTurn();
+      const generation = turnGeneration.current;
+      activeTurnController.current = controller;
       try {
-        const result = await submitTextTurn(session.token, session.id, crypto.randomUUID(), text);
-        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        if (controller.signal.aborted || generation !== turnGeneration.current) {
+          return;
+        }
+        const result = await submitTextTurn(
+          session.token,
+          session.id,
+          crypto.randomUUID(),
+          text,
+          controller.signal,
+        );
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        }
       } catch (caught) {
-        setInput(text);
-        handleError(caught);
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          setInput(text);
+          handleError(caught);
+        }
+      } finally {
+        if (activeTurnController.current === controller) {
+          activeTurnController.current = null;
+        }
       }
     },
-    [active, busy, cancelSpeech, finishTurn, handleError, input, session],
+    [active, busy, cancelPendingTurn, cancelSpeech, finishTurn, handleError, input, session],
   );
 
   const handleStartRecording = useCallback(async () => {
@@ -225,6 +272,14 @@ export function TalkClient({ slug }: { slug: string }) {
     const timer = window.setInterval(() => setClockMs(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [ended, session, sessionExpired]);
+
+  useEffect(
+    () => () => {
+      turnGeneration.current += 1;
+      activeTurnController.current?.abort();
+    },
+    [],
+  );
 
   const handleConfirm = useCallback(
     async (contact: BookingContact) => {
@@ -355,10 +410,11 @@ export function TalkClient({ slug }: { slug: string }) {
         <h1 className="text-2xl font-semibold tracking-tight">{info.displayName}</h1>
         <p className="text-sm text-neutral-600">{info.businessName}</p>
         <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-          You are talking to an AI assistant. Your message is sent to third-party speech and
-          language providers for processing; this app does not retain raw audio. Transcripts are
-          stored for a limited period. If you confirm a booking, your name, contact details, and
-          appointment information are shared with the business and retained separately.{' '}
+          You are talking to an AI assistant. In live voice mode, audio is sent to Groq for
+          transcription and your message and conversation context are sent to OpenAI for a reply.
+          This app does not retain raw audio. Session transcripts are stored for a limited period.
+          If you confirm a booking, your name, contact details, and appointment information are
+          shared with the business and retained separately.{' '}
           <Link href="/privacy" className="font-medium underline underline-offset-2">
             Read the privacy notice.
           </Link>

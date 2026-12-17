@@ -11,6 +11,18 @@ coverage
 *.log
 .env
 .env.*
+# Runtime secret files live under infra/env and must never enter a build context.
+**/*.env
+**/.env
+**/.env.*
 !.env.example
 packages/database/.env
 docs
+
+# Standalone demos and staging work are not part of the Voice Studio images.
+apps/web/baithak-demo
+apps/web/mera-demo
+apps/web/nooraa-demo
+apps/web/sol-demo
+apps/web/streetwear-demo
+basera-desktop-staging

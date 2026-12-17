@@ -21,7 +21,7 @@ describe.skipIf(!TEST_DATABASE_URL)('session turn integration', () => {
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "UsageBucket", "Agent", "User" CASCADE',
+      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "SpendReservation", "UsageBucket", "Agent", "User" CASCADE',
     );
   });
 
@@ -213,7 +213,7 @@ describe.skipIf(!TEST_DATABASE_URL)('session turn integration', () => {
       .post(`/api/v1/sessions/${session.body.data.sessionId}/turns`)
       .set(asOwner('owner-silence'))
       .field('clientTurnId', randomUUID())
-      .attach('audio', Buffer.alloc(10, 1), { filename: 'turn.wav', contentType: 'audio/wav' });
+      .attach('audio', makeWav(0.001), { filename: 'turn.wav', contentType: 'audio/wav' });
 
     expect(response.status).toBe(422);
     expect(response.body.error.code).toBe('NO_SPEECH');
@@ -258,6 +258,30 @@ describe.skipIf(!TEST_DATABASE_URL)('session turn integration', () => {
       .attach('audio', Buffer.alloc(128, 1), { filename: 'turn.flac', contentType: 'audio/flac' });
     expect(unsupported.status).toBe(415);
     expect(unsupported.body.error.code).toBe('UNSUPPORTED_AUDIO');
+    expect(local.getCalls()).toBe(0);
+  });
+
+  it('rejects mismatched signatures and over-duration audio before provider calls', async () => {
+    const local = countingLlm();
+    const localApp = buildIntegrationApp({ prisma, llm: local.llm }).app;
+    const agentId = await createAgent('owner-audio-validation');
+    const sessionId = await createSession('owner-audio-validation', agentId);
+
+    const mismatch = await request(localApp)
+      .post(`/api/v1/sessions/${sessionId}/turns`)
+      .set(asOwner('owner-audio-validation'))
+      .field('clientTurnId', randomUUID())
+      .attach('audio', makeWav(0.5), { filename: 'turn.webm', contentType: 'audio/webm' });
+    expect(mismatch.status).toBe(422);
+    expect(mismatch.body.error.code).toBe('INVALID_AUDIO');
+
+    const tooLong = await request(localApp)
+      .post(`/api/v1/sessions/${sessionId}/turns`)
+      .set(asOwner('owner-audio-validation'))
+      .field('clientTurnId', randomUUID())
+      .attach('audio', makeWav(31), { filename: 'turn.wav', contentType: 'audio/wav' });
+    expect(tooLong.status).toBe(413);
+    expect(tooLong.body.error.code).toBe('AUDIO_TOO_LONG');
     expect(local.getCalls()).toBe(0);
   });
 

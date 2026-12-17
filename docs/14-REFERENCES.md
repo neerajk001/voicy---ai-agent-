@@ -1,12 +1,15 @@
 # 14 — Official references and verification notes
 
-Core provider docs checked 2026-11-24. This specification avoids fixed deprecated OpenAI model IDs and hardcoded provider quotas/pricing. Before implementation, inspect installed SDK versions and official docs; before paid usage, check actual account availability and prices. No live account access or test was performed in preparation of this pack.
+Core provider docs checked 2026-11-24; tokenizer references verified 2026-12-17. This specification avoids fixed deprecated OpenAI model IDs and hardcoded provider quotas/pricing. Before implementation, inspect installed SDK versions and official docs; before paid usage, check actual account availability and prices. No live account access or test was performed in preparation of this pack.
 
 | Topic | URL |
 |---|---|
 | OpenAI Responses API | https://developers.openai.com/api/reference/resources/responses/methods/create |
 | OpenAI function calling | https://developers.openai.com/api/docs/guides/function-calling |
 | OpenAI model catalog | https://developers.openai.com/api/docs/models |
+| OpenAI tokenizer | https://platform.openai.com/tokenizer |
+| OpenAI tiktoken model-to-encoding map | https://github.com/openai/tiktoken/blob/main/tiktoken/model.py |
+| JavaScript tiktoken package | https://github.com/dqbd/tiktoken |
 | OpenAI pricing | https://developers.openai.com/api/docs/pricing |
 | OpenAI data controls | https://developers.openai.com/api/docs/guides/your-data |
 | OpenAI conversation state | https://developers.openai.com/api/docs/guides/conversation-state |

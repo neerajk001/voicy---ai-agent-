@@ -6,6 +6,8 @@ export interface UsageRepositoryOptions {
   publicOwnerTurnsPerDay?: number;
   publicOwnerDailyBudgetUsdMicros?: number;
   publicOwnerMonthlyBudgetUsdMicros?: number;
+  privateOwnerDailyBudgetUsdMicros?: number;
+  privateOwnerMonthlyBudgetUsdMicros?: number;
 }
 
 export interface UsageRepository {
@@ -17,50 +19,20 @@ export interface UsageRepository {
     limit: number;
     now: Date;
   }): Promise<boolean>;
-  reserveMicrosAcrossScopes(input: {
-    reservations: Array<{
+  reserveSpendReservation(input: {
+    id: string;
+    reservedMicros: number;
+    scopes: Array<{
       scopeKey: string;
       windowKind: string;
       windowStart: Date;
       limit: number;
     }>;
-    micros: number;
     now: Date;
   }): Promise<boolean>;
-  releaseMicrosAcrossScopes(input: {
-    reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date }>;
-    micros: number;
-    now: Date;
-  }): Promise<void>;
-  reconcileMicrosAcrossScopes(input: {
-    reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date }>;
-    reservedMicros: number;
-    actualMicros: number;
-    now: Date;
-  }): Promise<void>;
-  reserveMicros(input: {
-    scopeKey: string;
-    windowKind: string;
-    windowStart: Date;
-    micros: number;
-    limit: number;
-    now: Date;
-  }): Promise<boolean>;
-  releaseMicros(input: {
-    scopeKey: string;
-    windowKind: string;
-    windowStart: Date;
-    micros: number;
-    now: Date;
-  }): Promise<void>;
-  reconcileMicros(input: {
-    scopeKey: string;
-    windowKind: string;
-    windowStart: Date;
-    reservedMicros: number;
-    actualMicros: number;
-    now: Date;
-  }): Promise<void>;
+  releaseSpendReservation(input: { id: string; now: Date }): Promise<void>;
+  settleSpendReservation(input: { id: string; actualMicros: number; now: Date }): Promise<void>;
+  recoverStaleSpendReservations(input: { olderThan: Date; now: Date }): Promise<number>;
 }
 
 export class PrismaUsageRepository implements UsageRepository {
@@ -68,6 +40,8 @@ export class PrismaUsageRepository implements UsageRepository {
   private readonly publicOwnerTurnsPerDay: number;
   private readonly publicOwnerDailyBudgetUsdMicros: bigint;
   private readonly publicOwnerMonthlyBudgetUsdMicros: bigint;
+  private readonly privateOwnerDailyBudgetUsdMicros: bigint;
+  private readonly privateOwnerMonthlyBudgetUsdMicros: bigint;
 
   constructor(
     private readonly prisma: PrismaClient,
@@ -77,6 +51,10 @@ export class PrismaUsageRepository implements UsageRepository {
     this.publicOwnerTurnsPerDay = options.publicOwnerTurnsPerDay ?? 500;
     this.publicOwnerDailyBudgetUsdMicros = BigInt(options.publicOwnerDailyBudgetUsdMicros ?? 0);
     this.publicOwnerMonthlyBudgetUsdMicros = BigInt(options.publicOwnerMonthlyBudgetUsdMicros ?? 0);
+    this.privateOwnerDailyBudgetUsdMicros = BigInt(options.privateOwnerDailyBudgetUsdMicros ?? 0);
+    this.privateOwnerMonthlyBudgetUsdMicros = BigInt(
+      options.privateOwnerMonthlyBudgetUsdMicros ?? 0,
+    );
   }
 
   async ownerSummary(ownerId: string, from: Date, to: Date): Promise<UsageSummary> {
@@ -87,7 +65,7 @@ export class PrismaUsageRepository implements UsageRepository {
     const now = new Date();
     const today = utcStartOfDay(now);
     const month = utcStartOfMonth(now);
-    const [aggregate, statuses, buckets, spendBuckets, turnBuckets] = await Promise.all([
+    const [aggregate, statuses, spendBuckets, turnBuckets] = await Promise.all([
       this.prisma.turn.aggregate({
         where,
         _count: { _all: true },
@@ -100,15 +78,13 @@ export class PrismaUsageRepository implements UsageRepository {
       }),
       this.prisma.usageBucket.findMany({
         where: {
-          scopeKey: `spend-owner-daily:${ownerId}`,
-          windowStart: { gte: from, lt: to },
-        },
-        select: { reservedMicros: true, actualMicros: true },
-      }),
-      this.prisma.usageBucket.findMany({
-        where: {
           scopeKey: {
-            in: [`spend-owner-daily:${ownerId}`, `spend-owner-monthly:${ownerId}`],
+            in: [
+              `spend-owner-daily:${ownerId}`,
+              `spend-owner-monthly:${ownerId}`,
+              `spend-private-owner-daily:${ownerId}`,
+              `spend-private-owner-monthly:${ownerId}`,
+            ],
           },
           windowStart: { in: [today, month] },
         },
@@ -128,13 +104,17 @@ export class PrismaUsageRepository implements UsageRepository {
     const failedTurns = statuses
       .filter((entry) => entry.status === 'FAILED')
       .reduce((total, entry) => total + entry._count._all, 0);
-    const reservedMicros = buckets.reduce((total, entry) => total + entry.reservedMicros, 0n);
-    const actualMicros = buckets.reduce((total, entry) => total + entry.actualMicros, 0n);
-    const dailySpend = spendBuckets.find(
+    const publicDailySpend = spendBuckets.find(
       (entry) => entry.scopeKey === `spend-owner-daily:${ownerId}`,
     );
-    const monthlySpend = spendBuckets.find(
+    const publicMonthlySpend = spendBuckets.find(
       (entry) => entry.scopeKey === `spend-owner-monthly:${ownerId}`,
+    );
+    const privateDailySpend = spendBuckets.find(
+      (entry) => entry.scopeKey === `spend-private-owner-daily:${ownerId}`,
+    );
+    const privateMonthlySpend = spendBuckets.find(
+      (entry) => entry.scopeKey === `spend-private-owner-monthly:${ownerId}`,
     );
     const privateUsed =
       turnBuckets.find((entry) => entry.scopeKey === `private-owner:${ownerId}`)?.turns ?? 0;
@@ -149,10 +129,17 @@ export class PrismaUsageRepository implements UsageRepository {
       inputTokens: aggregate._sum.inputTokens ?? 0,
       outputTokens: aggregate._sum.outputTokens ?? 0,
       estimatedCostMicros: (aggregate._sum.estimatedCostMicros ?? 0n).toString(),
-      publicReservedMicros: reservedMicros.toString(),
-      publicActualMicros: actualMicros.toString(),
-      publicDailySpend: spendSummary(dailySpend, this.publicOwnerDailyBudgetUsdMicros),
-      publicMonthlySpend: spendSummary(monthlySpend, this.publicOwnerMonthlyBudgetUsdMicros),
+      publicReservedMicros: (publicDailySpend?.reservedMicros ?? 0n).toString(),
+      publicActualMicros: (publicDailySpend?.actualMicros ?? 0n).toString(),
+      privateReservedMicros: (privateDailySpend?.reservedMicros ?? 0n).toString(),
+      privateActualMicros: (privateDailySpend?.actualMicros ?? 0n).toString(),
+      publicDailySpend: spendSummary(publicDailySpend, this.publicOwnerDailyBudgetUsdMicros),
+      publicMonthlySpend: spendSummary(publicMonthlySpend, this.publicOwnerMonthlyBudgetUsdMicros),
+      privateDailySpend: spendSummary(privateDailySpend, this.privateOwnerDailyBudgetUsdMicros),
+      privateMonthlySpend: spendSummary(
+        privateMonthlySpend,
+        this.privateOwnerMonthlyBudgetUsdMicros,
+      ),
       privateDailyTurns: usageLimit(privateUsed, this.privateOwnerTurnsPerDay),
       publicDailyTurns: usageLimit(publicUsed, this.publicOwnerTurnsPerDay),
     };
@@ -177,56 +164,34 @@ export class PrismaUsageRepository implements UsageRepository {
     return rows.length > 0;
   }
 
-  async reserveMicros(input: {
-    scopeKey: string;
-    windowKind: string;
-    windowStart: Date;
-    micros: number;
-    limit: number;
-    now: Date;
-  }): Promise<boolean> {
-    const micros = BigInt(Math.max(0, Math.trunc(input.micros)));
-    const limit = BigInt(Math.max(0, Math.trunc(input.limit)));
-    const rows = await this.prisma.$queryRaw<Array<{ reservedMicros: bigint }>>`
-      INSERT INTO "UsageBucket"
-        ("id", "scopeKey", "windowStart", "windowKind", "turns", "reservedMicros", "actualMicros", "createdAt")
-      SELECT
-        gen_random_uuid(), ${input.scopeKey}, ${input.windowStart}, ${input.windowKind}, 0, ${micros}, 0, ${input.now}
-      WHERE ${micros} <= ${limit}
-      ON CONFLICT ("scopeKey", "windowKind", "windowStart")
-      DO UPDATE SET "reservedMicros" = "UsageBucket"."reservedMicros" + ${micros}
-      WHERE "UsageBucket"."reservedMicros" + "UsageBucket"."actualMicros" + ${micros} <= ${limit}
-      RETURNING "reservedMicros"`;
-    return rows.length > 0;
-  }
-
-  async reserveMicrosAcrossScopes(input: {
-    reservations: Array<{
+  async reserveSpendReservation(input: {
+    id: string;
+    reservedMicros: number;
+    scopes: Array<{
       scopeKey: string;
       windowKind: string;
       windowStart: Date;
       limit: number;
     }>;
-    micros: number;
     now: Date;
   }): Promise<boolean> {
-    const micros = BigInt(Math.max(0, Math.trunc(input.micros)));
-    const reservations = [...input.reservations].sort(
-      (a, b) =>
-        a.scopeKey.localeCompare(b.scopeKey) ||
-        a.windowKind.localeCompare(b.windowKind) ||
-        a.windowStart.getTime() - b.windowStart.getTime(),
-    );
+    const micros = BigInt(Math.max(0, Math.trunc(input.reservedMicros)));
+    const scopes = sortScopes(input.scopes);
     try {
       await this.prisma.$transaction(
         async (tx) => {
-          for (const reservation of reservations) {
-            const limit = BigInt(Math.max(0, Math.trunc(reservation.limit)));
+          await tx.$executeRaw`
+            INSERT INTO "SpendReservation" ("id", "reservedMicros", "status", "createdAt")
+            VALUES (${input.id}::uuid, ${micros}, 'PENDING', ${input.now})`;
+          for (const scope of scopes) {
+            await tx.$executeRaw`
+              INSERT INTO "SpendReservationScope" ("reservationId", "scopeKey", "windowKind", "windowStart")
+              VALUES (${input.id}::uuid, ${scope.scopeKey}, ${scope.windowKind}, ${scope.windowStart})`;
+            const limit = BigInt(Math.max(0, Math.trunc(scope.limit)));
             const rows = await tx.$queryRaw<Array<{ reservedMicros: bigint }>>`
               INSERT INTO "UsageBucket"
                 ("id", "scopeKey", "windowStart", "windowKind", "turns", "reservedMicros", "actualMicros", "createdAt")
-              SELECT
-                gen_random_uuid(), ${reservation.scopeKey}, ${reservation.windowStart}, ${reservation.windowKind}, 0, ${micros}, 0, ${input.now}
+              SELECT gen_random_uuid(), ${scope.scopeKey}, ${scope.windowStart}, ${scope.windowKind}, 0, ${micros}, 0, ${input.now}
               WHERE ${micros} <= ${limit}
               ON CONFLICT ("scopeKey", "windowKind", "windowStart")
               DO UPDATE SET "reservedMicros" = "UsageBucket"."reservedMicros" + ${micros}
@@ -248,85 +213,101 @@ export class PrismaUsageRepository implements UsageRepository {
     }
   }
 
-  async releaseMicrosAcrossScopes(input: {
-    reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date }>;
-    micros: number;
+  async releaseSpendReservation(input: { id: string; now: Date }): Promise<void> {
+    await this.finishSpendReservation(input.id, 0n, input.now, false);
+  }
+
+  async settleSpendReservation(input: {
+    id: string;
+    actualMicros: number;
     now: Date;
   }): Promise<void> {
-    const micros = BigInt(Math.max(0, Math.trunc(input.micros)));
-    await this.prisma.$transaction(
+    await this.finishSpendReservation(
+      input.id,
+      BigInt(Math.max(0, Math.trunc(input.actualMicros))),
+      input.now,
+      true,
+    );
+  }
+
+  async recoverStaleSpendReservations(input: { olderThan: Date; now: Date }): Promise<number> {
+    return this.prisma.$transaction(
       async (tx) => {
-        for (const reservation of sortScopes(input.reservations)) {
+        const stale = await tx.$queryRaw<Array<{ id: string; reservedMicros: bigint }>>`
+          SELECT "id", "reservedMicros"
+          FROM "SpendReservation"
+          WHERE "status" = 'PENDING' AND "createdAt" < ${input.olderThan}
+          ORDER BY "createdAt", "id"
+          FOR UPDATE SKIP LOCKED
+          LIMIT 100`;
+        for (const reservation of stale) {
+          const scopes = await tx.$queryRaw<SpendScopeRow[]>`
+            SELECT "scopeKey", "windowKind", "windowStart"
+            FROM "SpendReservationScope"
+            WHERE "reservationId" = ${reservation.id}::uuid`;
+          for (const scope of sortScopes(scopes)) {
+            await tx.$executeRaw`
+              UPDATE "UsageBucket"
+              SET "reservedMicros" = GREATEST(0, "reservedMicros" - ${reservation.reservedMicros}),
+                  "actualMicros" = "actualMicros" + ${reservation.reservedMicros}
+              WHERE "scopeKey" = ${scope.scopeKey}
+                AND "windowKind" = ${scope.windowKind}
+                AND "windowStart" = ${scope.windowStart}`;
+          }
           await tx.$executeRaw`
-          UPDATE "UsageBucket"
-          SET "reservedMicros" = GREATEST(0, "reservedMicros" - ${micros})
-          WHERE "scopeKey" = ${reservation.scopeKey}
-            AND "windowKind" = ${reservation.windowKind}
-            AND "windowStart" = ${reservation.windowStart}`;
+            UPDATE "SpendReservation"
+            SET "status" = 'SETTLED', "actualMicros" = ${reservation.reservedMicros}, "settledAt" = ${input.now}
+            WHERE "id" = ${reservation.id}::uuid AND "status" = 'PENDING'`;
         }
+        return stale.length;
       },
       { maxWait: 15_000, timeout: 20_000 },
     );
   }
 
-  async reconcileMicrosAcrossScopes(input: {
-    reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date }>;
-    reservedMicros: number;
-    actualMicros: number;
-    now: Date;
-  }): Promise<void> {
-    const reservedMicros = BigInt(Math.max(0, Math.trunc(input.reservedMicros)));
-    const actualMicros = BigInt(Math.max(0, Math.trunc(input.actualMicros)));
+  private async finishSpendReservation(
+    id: string,
+    actualMicros: bigint,
+    now: Date,
+    settle: boolean,
+  ): Promise<void> {
     await this.prisma.$transaction(
       async (tx) => {
-        for (const reservation of sortScopes(input.reservations)) {
-          await tx.$executeRaw`
-          UPDATE "UsageBucket"
-          SET "reservedMicros" = GREATEST(0, "reservedMicros" - ${reservedMicros}),
-              "actualMicros" = "actualMicros" + ${actualMicros}
-          WHERE "scopeKey" = ${reservation.scopeKey}
-            AND "windowKind" = ${reservation.windowKind}
-            AND "windowStart" = ${reservation.windowStart}`;
+        const [reservation] = await tx.$queryRaw<Array<{ reservedMicros: bigint }>>`
+          SELECT "reservedMicros" FROM "SpendReservation"
+          WHERE "id" = ${id}::uuid AND "status" = 'PENDING'
+          FOR UPDATE`;
+        if (!reservation) {
+          return;
         }
+        const scopes = await tx.$queryRaw<SpendScopeRow[]>`
+          SELECT "scopeKey", "windowKind", "windowStart"
+          FROM "SpendReservationScope"
+          WHERE "reservationId" = ${id}::uuid`;
+        for (const scope of sortScopes(scopes)) {
+          await tx.$executeRaw`
+            UPDATE "UsageBucket"
+            SET "reservedMicros" = GREATEST(0, "reservedMicros" - ${reservation.reservedMicros}),
+                "actualMicros" = "actualMicros" + ${actualMicros}
+            WHERE "scopeKey" = ${scope.scopeKey}
+              AND "windowKind" = ${scope.windowKind}
+              AND "windowStart" = ${scope.windowStart}`;
+        }
+        await tx.$executeRaw`
+          UPDATE "SpendReservation"
+          SET "status" = ${settle ? 'SETTLED' : 'RELEASED'}::"SpendReservationStatus",
+              "actualMicros" = ${actualMicros}, "settledAt" = ${now}
+          WHERE "id" = ${id}::uuid AND "status" = 'PENDING'`;
       },
       { maxWait: 15_000, timeout: 20_000 },
     );
   }
+}
 
-  async releaseMicros(input: {
-    scopeKey: string;
-    windowKind: string;
-    windowStart: Date;
-    micros: number;
-    now: Date;
-  }): Promise<void> {
-    const micros = BigInt(Math.max(0, Math.trunc(input.micros)));
-    await this.prisma.$executeRaw`
-      UPDATE "UsageBucket"
-      SET "reservedMicros" = GREATEST(0, "reservedMicros" - ${micros})
-      WHERE "scopeKey" = ${input.scopeKey}
-        AND "windowKind" = ${input.windowKind}
-        AND "windowStart" = ${input.windowStart}`;
-  }
-
-  async reconcileMicros(input: {
-    scopeKey: string;
-    windowKind: string;
-    windowStart: Date;
-    reservedMicros: number;
-    actualMicros: number;
-    now: Date;
-  }): Promise<void> {
-    const reservedMicros = BigInt(Math.max(0, Math.trunc(input.reservedMicros)));
-    const actualMicros = BigInt(Math.max(0, Math.trunc(input.actualMicros)));
-    await this.prisma.$executeRaw`
-      UPDATE "UsageBucket"
-      SET "reservedMicros" = GREATEST(0, "reservedMicros" - ${reservedMicros}),
-          "actualMicros" = "actualMicros" + ${actualMicros}
-      WHERE "scopeKey" = ${input.scopeKey}
-        AND "windowKind" = ${input.windowKind}
-        AND "windowStart" = ${input.windowStart}`;
-  }
+interface SpendScopeRow {
+  scopeKey: string;
+  windowKind: string;
+  windowStart: Date;
 }
 
 class SpendReservationDenied extends Error {}

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { PrismaClient } from '@voice/db';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -17,7 +19,7 @@ describe.skipIf(!TEST_DATABASE_URL)('owner API integration', () => {
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "UsageBucket", "Agent", "User" CASCADE',
+      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "SpendReservation", "UsageBucket", "Agent", "User" CASCADE',
     );
   });
 
@@ -237,5 +239,108 @@ describe.skipIf(!TEST_DATABASE_URL)('owner API integration', () => {
       .get('/api/v1/agents?cursor=not-a-cursor')
       .set(asOwner('owner-pages'));
     expect(badCursor.status).toBe(400);
+  });
+
+  it("deletes an owner's bookings before slots and removes personal spend scopes", async () => {
+    const me = await request(app).get('/api/v1/me').set(asOwner('owner-delete'));
+    const ownerId = me.body.data.id as string;
+    const created = await request(app)
+      .post('/api/v1/agents')
+      .set(asOwner('owner-delete'))
+      .send(agentBody());
+    const agentId = created.body.data.id as string;
+    const privateSession = await request(app)
+      .post(`/api/v1/agents/${agentId}/sessions`)
+      .set(asOwner('owner-delete'))
+      .send({ consent: true });
+    const sessionId = privateSession.body.data.sessionId as string;
+    const startsAt = new Date(Date.now() + 2 * 86_400_000);
+    startsAt.setUTCHours(10, 0, 0, 0);
+    const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
+    const slot = await prisma.slot.create({ data: { agentId, startsAt, endsAt } });
+    const appointment = await prisma.appointment.create({
+      data: { agentId, slotId: slot.id, customerName: 'Test Customer' },
+    });
+    const turnId = randomUUID();
+    const now = new Date();
+    await prisma.turn.create({
+      data: {
+        id: turnId,
+        sessionId,
+        clientTurnId: randomUUID(),
+        inputHash: 'a'.repeat(64),
+        inputKind: 'TEXT',
+        status: 'SUCCEEDED',
+        startedAt: now,
+        finishedAt: now,
+        leaseUntil: now,
+      },
+    });
+    const offer = await prisma.bookingOffer.create({
+      data: {
+        sessionId,
+        turnId,
+        slotId: slot.id,
+        customerName: 'Test Customer',
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    const windowStart = new Date('2026-12-17T00:00:00.000Z');
+    const ownerScopes = [
+      `private-owner:${ownerId}`,
+      `spend-owner-daily:${ownerId}`,
+      `public-agent:${agentId}`,
+    ];
+    await prisma.usageBucket.createMany({
+      data: [...ownerScopes, 'spend-daily'].map((scopeKey) => ({
+        scopeKey,
+        windowKind: 'day',
+        windowStart,
+        turns: 1,
+      })),
+    });
+    const reservationId = randomUUID();
+    await prisma.spendReservation.create({
+      data: {
+        id: reservationId,
+        reservedMicros: 10n,
+        actualMicros: 10n,
+        status: 'SETTLED',
+        settledAt: windowStart,
+        scopes: {
+          create: [...ownerScopes, 'spend-daily'].map((scopeKey) => ({
+            scopeKey,
+            windowKind: 'day',
+            windowStart,
+          })),
+        },
+      },
+    });
+
+    const deleted = await request(app)
+      .delete('/api/v1/me')
+      .set(asOwner('owner-delete'))
+      .send({ confirm: 'DELETE' });
+
+    expect(deleted.status).toBe(204);
+    expect(await prisma.appointment.findUnique({ where: { id: appointment.id } })).toBeNull();
+    expect(await prisma.bookingOffer.findUnique({ where: { id: offer.id } })).toBeNull();
+    expect(await prisma.slot.findUnique({ where: { id: slot.id } })).toBeNull();
+    expect(await prisma.user.findUnique({ where: { id: ownerId } })).toBeNull();
+    expect(await prisma.usageBucket.findMany({ where: { scopeKey: { in: ownerScopes } } })).toEqual(
+      [],
+    );
+    expect(
+      await prisma.spendReservationScope.findMany({ where: { scopeKey: { in: ownerScopes } } }),
+    ).toEqual([]);
+    expect(
+      await prisma.usageBucket.findFirst({ where: { scopeKey: 'spend-daily', windowStart } }),
+    ).not.toBeNull();
+    expect(
+      await prisma.spendReservationScope.findFirst({
+        where: { reservationId, scopeKey: 'spend-daily' },
+      }),
+    ).not.toBeNull();
   });
 });

@@ -1,10 +1,30 @@
 # Voice Studio remediation plan
 
-Date: 2026-12-07<br>
+Created: 2026-12-07<br>
+Execution plan updated: 2026-12-17<br>
 Status: implementation in progress; no deployment or live-provider calls authorized
 
 The severity-ranked audit and residual release blockers are recorded in
 [`docs/SECURITY-AUDIT.md`](SECURITY-AUDIT.md).
+
+## Ordered execution checklist
+
+Complete each local code slice and its focused tests before moving to the next. Live-provider
+requests, paid usage, production deployment, and customer-data smoke tests remain blocked until
+explicit owner approval. Preserve the untracked demo/staging directories; only exclude them from
+Voice Studio image contexts.
+
+| Order | Slice | Status | Exit evidence |
+|---|---|---|---|
+| R44 | Docker context: exclude dotenv files and unrelated demo/staging directories; fail the API image build if the deployment env file enters the image | Implemented; image verification pending | CI sentinel image check passes; confirm no env file or sentinel in final API image |
+| R45 | Spend control: meter private and public live turns under shared platform and per-owner limits; persist per-turn estimated cost; expose private/public reservations and actuals | Local implementation complete; isolated DB concurrency check pending | Unit tests cover pre-provider denial, cache retry, conservative provider-failure settlement, idempotent reconciliation, stale recovery, and cost aggregation; PostgreSQL concurrency test is added but needs `TEST_DATABASE_URL` |
+| R46 | Live-mode guardrails: reject mock STT in production; enforce token input ceiling; make configured model and pricing assumptions explicit | Local guards and model-family tokenizer estimate implemented; provider usage calibration pending | Provider adapter counts the serialized request in bounded chunks with the mapped OpenAI tokenizer and reserves, trims oldest history pairs, and rejects oversized initial/continuation requests before calls; compare against reported usage during approved staging smoke |
+| R47 | Audio and turn reliability: validate file signatures and duration fail-closed; propagate client cancellation into provider calls | Local implementation complete; database-backed route checks pending | Unit checks cover signature/MIME mismatch, malformed and unverifiable audio, duration rejection, disconnect signal lifecycle, and engine cancellation; PostgreSQL route suite requires `TEST_DATABASE_URL` |
+| R48 | Booking delivery and operations: implement the approved SMTP adapter, expose failed outbox work, and alert on notification/retention failures | Local implementation complete; credentials, smoke and alert routing remain owner-controlled | Nodemailer SMTP adapter requires complete settings and TLS; unit/outbox tests pass; status command lists failed IDs without customer data; structured error events are available for production alert routing |
+| R49 | Supply chain and capacity: add image vulnerability checks and provenance, pin runtime image versions, test single-instance limits and recovery | Local implementation complete; CI image scan and target load/soak evidence pending | CI builds immutable OCI images with SBOM/provenance and blocks fixed critical/high findings; concurrency tests show rejection and slot recovery; sized staging report records throughput, p95 latency, errors, and memory |
+| R50 | Privacy and identity: replace template privacy details, verify Clerk lifecycle and tenant isolation, document deletion/backup retention and incident ownership | Local safeguards/documentation implemented; policy choices and live Clerk verification remain owner-gated | Public notice maps to configured providers/contact/retention; verified `user.deleted` removes local data; staging deletion/replay, tenant matrix, approved disclosures, backup window, incident owner and operator identity are recorded |
+| R51 | Release validation: current-head full CI, staging auth/provider smoke, HTTPS/proxy, migrations, backup restore, rollback, retention and controlled booking | Checklist prepared; CI, database and staging gates remain blocked/not run | Complete [`docs/RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md) on an immutable reviewed SHA with observed evidence; public access remains disabled until all blockers close |
+| R52 | Commercial foundations: plans, billing, teams/roles, support and audit dashboards | Deferred beyond V1.0 by scope | Start only after V1.0 usage metering and release gates are proven |
 
 ## Outcome
 

@@ -60,6 +60,15 @@ export interface AppointmentNotificationRepository {
 
 const PROCESSING_LEASE_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 5;
+const SAFE_PROVIDER_FAILURE_CODES = new Set([
+  'Error',
+  'TypeError',
+  'RangeError',
+  'TimeoutError',
+  'SMTPConnectionError',
+  'SMTPServerDisconnected',
+  'SMTPServerBusy',
+]);
 
 export class PrismaAppointmentNotificationRepository implements AppointmentNotificationRepository {
   constructor(private readonly prisma: PrismaClient) {}
@@ -254,26 +263,42 @@ export class AppointmentNotificationScheduler {
           await this.options.provider.send(renderEmail(notification));
           await this.options.repository.markSent(notification.id, notification.claimToken, now);
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'email provider failure';
+          const failureCode = safeProviderFailureCode(error);
           await this.options.repository.markFailed(
             notification.id,
             notification.claimToken,
             notification.attempts,
-            message,
+            `email provider failure (${failureCode})`,
             now,
           );
-          this.options.logger.warn(
-            { notificationId: notification.id, attempts: notification.attempts },
+          this.options.logger.error(
+            {
+              event: 'appointment_notification_failed',
+              notificationId: notification.id,
+              attempts: notification.attempts,
+              failureCode,
+              terminal: notification.attempts >= MAX_ATTEMPTS,
+            },
             'appointment notification delivery failed',
           );
         }
       }
       return processed;
     } catch {
-      this.options.logger.error({ processed }, 'appointment notification batch failed');
+      this.options.logger.error(
+        { event: 'appointment_notification_batch_failed', processed },
+        'appointment notification batch failed',
+      );
       return processed;
     }
   }
+}
+
+function safeProviderFailureCode(error: unknown): string {
+  if (!(error instanceof Error)) {
+    return 'unknown';
+  }
+  return SAFE_PROVIDER_FAILURE_CODES.has(error.name) ? error.name : 'unknown';
 }
 
 function renderEmail(notification: AppointmentNotificationRecord): EmailMessage {

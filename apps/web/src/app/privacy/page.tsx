@@ -1,10 +1,18 @@
 import type { Metadata } from 'next';
+import { PUBLIC_NOTICE_VERSION } from '@voice/contracts';
 
 export const metadata: Metadata = {
   title: 'Privacy notice · Voicy',
 };
 
-const privacyContact = process.env.NEXT_PUBLIC_PRIVACY_CONTACT ?? 'the Voicy operator';
+const serviceOperator = process.env.NEXT_PUBLIC_SERVICE_OPERATOR?.trim() || null;
+const privacyContact = process.env.NEXT_PUBLIC_PRIVACY_CONTACT?.trim() || null;
+const transcriptRetentionDays = retentionDays(
+  process.env.NEXT_PUBLIC_TRANSCRIPT_RETENTION_DAYS,
+  30,
+);
+const bookingRetentionDays = retentionDays(process.env.NEXT_PUBLIC_BOOKING_RETENTION_DAYS, 90);
+const privacyContactHref = getPrivacyContactHref(privacyContact);
 
 export default function PrivacyPage() {
   return (
@@ -16,10 +24,36 @@ export default function PrivacyPage() {
         </div>
       </header>
       <div className="privacy-content">
-        <p className="privacy-alert">
-          Review the contact address and business identity with the operator before enabling public
-          access or live providers.
-        </p>
+        {!serviceOperator || !privacyContact ? (
+          <p className="privacy-alert">
+            This deployment has not configured a named service operator and privacy contact. Public
+            production access is blocked until both are set.
+          </p>
+        ) : null}
+
+        <section>
+          <h2>Service operator</h2>
+          <p>
+            Voicy is operated by{' '}
+            <span className="font-medium">
+              {serviceOperator ?? 'Not configured for this deployment'}
+            </span>
+            . For privacy requests, contact{' '}
+            {privacyContactHref ? (
+              <a className="font-medium underline" href={privacyContactHref}>
+                {privacyContact}
+              </a>
+            ) : (
+              <span className="font-medium">
+                {privacyContact ?? 'Not configured for this deployment'}
+              </span>
+            )}
+            .
+          </p>
+          <p className="privacy-footnote">
+            Last updated: 17 December 2026 · Notice version {PUBLIC_NOTICE_VERSION}
+          </p>
+        </section>
 
         <section>
           <h2>What this service does</h2>
@@ -52,32 +86,36 @@ export default function PrivacyPage() {
             </li>
           </ul>
           <p>
-            Raw audio is not retained by this application. Audio is sent to the configured speech
-            provider for transcription and is discarded by this application after processing.
+            Raw audio is not retained by this application. In live voice mode, uploaded audio is
+            sent to Groq for transcription and discarded by this application after processing. In
+            mock/local mode, no external speech or language-model request is made.
           </p>
         </section>
 
         <section>
           <h2>Third parties</h2>
           <p>
-            Depending on the deployment, speech-to-text (Groq or another configured provider),
-            language-model requests (OpenAI or another configured provider), sign-in (Clerk) and
-            browser speech playback may involve third-party services. Provider retention and terms
-            vary; settings such as <code>store: false</code> reduce but do not guarantee zero
-            provider retention. The operator must publish the actual provider list and terms before
-            launch.
+            In live mode, Groq processes audio for transcription and OpenAI receives message text,
+            conversation context, and tool results to generate replies. Clerk processes owner
+            sign-in. If booking email is enabled, the operator's SMTP service receives the booking
+            email address and appointment details. Spoken replies use your browser or device speech
+            service. Provider retention and terms vary; settings such as <code>store: false</code>
+            reduce but do not guarantee zero provider retention. Do not send payment, medical, or
+            other sensitive information through the receptionist.
           </p>
         </section>
 
         <section>
           <h2>Retention and deletion</h2>
           <p>
-            Transcripts default to 30 days and bookings, including appointment contact details and
-            status history, to 90 days. The operator can configure these periods. A business owner
-            can delete a session and its transcript from the dashboard; this does not immediately
-            delete a separate appointment record. Backups may retain deleted rows until rotation. To
-            request deletion, contact the operator at{' '}
-            <span className="font-medium">{privacyContact}</span>.
+            Session records and transcripts use a {transcriptRetentionDays}-day retention period;
+            confirmed bookings and their contact details use a {bookingRetentionDays}-day period.
+            The service operator configures these periods and runs scheduled cleanup. A business
+            owner can export or delete workspace application data in Settings. Deleting application
+            data does not delete the separate Clerk sign-in identity. If backups are enabled, they
+            may retain deleted rows until the configured backup rotation expires them; the exact
+            backup window depends on the deployment. Public visitors can request deletion through
+            the privacy contact above.
           </p>
         </section>
 
@@ -100,10 +138,25 @@ export default function PrivacyPage() {
         </section>
 
         <p className="privacy-footnote">
-          This notice is a product template, not legal advice. The operator should review it and
-          provide the final business identity, provider list, and contact address before launch.
+          The service operator must review this notice against the deployed provider settings,
+          backup schedule, business identity, and applicable privacy obligations before launch.
         </p>
       </div>
     </main>
   );
+}
+
+function retentionDays(raw: string | undefined, fallback: number): number {
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= 1 && value <= 365 ? value : fallback;
+}
+
+function getPrivacyContactHref(contact: string | null): string | null {
+  if (contact && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)) {
+    return `mailto:${contact}`;
+  }
+  if (contact?.startsWith('https://')) {
+    return contact;
+  }
+  return null;
 }

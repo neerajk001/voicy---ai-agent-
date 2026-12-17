@@ -63,8 +63,17 @@ export interface ModelRequest {
 
 export interface LLMProvider {
   readonly mode: ProviderMode;
-  start(request: ModelRequest, signal: AbortSignal): Promise<ModelStep>;
-  continue(step: ModelStep, results: ToolResult[], signal: AbortSignal): Promise<ModelStep>;
+  start(
+    request: ModelRequest,
+    signal: AbortSignal,
+    onProviderCall?: () => void,
+  ): Promise<ModelStep>;
+  continue(
+    step: ModelStep,
+    results: ToolResult[],
+    signal: AbortSignal,
+    onProviderCall?: () => void,
+  ): Promise<ModelStep>;
 }
 
 export type TurnInput = { kind: 'text'; text: string } | { kind: 'audio'; audio: AudioInput };

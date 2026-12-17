@@ -178,7 +178,7 @@ export interface SessionsRepository {
   finalizeTurnSucceeded(turnId: string, data: TurnSuccess, now: Date): Promise<boolean>;
   finalizeTurnFailed(
     turnId: string,
-    data: { inputText: string | null; errorCode: string },
+    data: { inputText: string | null; errorCode: string; estimatedCostMicros?: bigint | null },
     now: Date,
   ): Promise<boolean>;
   getSessionState(sessionId: string): Promise<SessionState | null>;

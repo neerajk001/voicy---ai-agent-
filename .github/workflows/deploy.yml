@@ -1,7 +1,6 @@
 name: Deploy
 
-# Deploys the exact commit after CI succeeds on main. Manual dispatch remains
-# available for controlled redeploys of a branch, tag, or SHA.
+# Deployment is a protected, manual operation after CI and release review.
 # Required repository secrets: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
 # Optional repository variables: DEPLOY_PORT (22), DEPLOY_PATH (/root/voice-studio)
 # DEPLOY_KNOWN_HOSTS must contain the reviewed ssh-keyscan output for the deployment host.
@@ -9,10 +8,6 @@ name: Deploy
 # Recommended: Settings > Environments > "production" > add required reviewers.
 
 on:
-  workflow_run:
-    workflows: ['CI']
-    types: [completed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
@@ -33,7 +28,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -66,8 +60,8 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-          TARGET_REF: ${{ github.event_name == 'workflow_dispatch' && inputs.ref || github.event.workflow_run.head_sha }}
-          RUN_MIGRATIONS: ${{ github.event_name == 'workflow_dispatch' && inputs.run_migrations || '' }}
+          TARGET_REF: ${{ inputs.ref }}
+          RUN_MIGRATIONS: ${{ inputs.run_migrations }}
           REPO_URL: https://github.com/${{ github.repository }}.git
         run: |
           set -euo pipefail

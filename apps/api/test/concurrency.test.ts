@@ -22,5 +22,15 @@ describe('ConcurrencyLimiter', () => {
 
     first?.();
     expect(limiter.activeCount).toBe(2);
+
+    second?.();
+    third?.();
+    expect(limiter.activeCount).toBe(0);
+
+    const recovered = limiter.tryAcquire();
+    expect(recovered).not.toBeNull();
+    expect(limiter.activeCount).toBe(1);
+    recovered?.();
+    expect(limiter.activeCount).toBe(0);
   });
 });

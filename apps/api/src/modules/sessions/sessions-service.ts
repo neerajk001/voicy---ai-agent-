@@ -30,6 +30,7 @@ import { mapErrorToHttp } from '../../http-errors.js';
 
 import { buildSessionInstructions } from './session-instructions.js';
 import { ConcurrencyLimiter } from './concurrency.js';
+import type { SpendAccounting, SpendReservation } from './spend-accounting.js';
 import { BookingTools } from '../tools/booking-tools.js';
 
 export type SessionTurnInput =
@@ -49,6 +50,7 @@ export interface SessionsServiceOptions {
   privateOwnerTurnsPerDay: number;
   offerTtlSeconds?: number;
   maxConcurrentTurns?: number;
+  spendAccounting?: SpendAccounting;
   now?: () => Date;
 }
 
@@ -66,6 +68,7 @@ export class SessionsService {
   private readonly privateOwnerTurnsPerDay: number;
   private readonly offerTtlSeconds: number;
   private readonly limiter: ConcurrencyLimiter;
+  private readonly spendAccounting?: SpendAccounting;
   private readonly now: () => Date;
 
   constructor(options: SessionsServiceOptions) {
@@ -82,6 +85,7 @@ export class SessionsService {
     this.privateOwnerTurnsPerDay = options.privateOwnerTurnsPerDay;
     this.offerTtlSeconds = options.offerTtlSeconds ?? 120;
     this.limiter = new ConcurrencyLimiter(options.maxConcurrentTurns ?? 4);
+    this.spendAccounting = options.spendAccounting;
     this.now = options.now ?? (() => new Date());
   }
 
@@ -90,10 +94,13 @@ export class SessionsService {
     sessionId: string,
     clientTurnId: string,
     input: SessionTurnInput,
+    signal?: AbortSignal,
   ): Promise<TurnSubmissionResult> {
     const now = this.now();
     return this.submitWith(
       { ownerId },
+      ownerId,
+      'private',
       sessionId,
       clientTurnId,
       input,
@@ -106,80 +113,138 @@ export class SessionsService {
         },
       ],
       now,
+      undefined,
+      signal,
     );
+  }
+
+  assertSpendConfigured(mode: 'private' | 'public'): void {
+    this.spendAccounting?.assertConfigured(mode);
   }
 
   async submitPublicTurn(
     sessionId: string,
     publicTokenHash: string,
+    ownerId: string,
     reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date; limit: number }>,
     clientTurnId: string,
     input: SessionTurnInput,
     onProviderCall?: (provider: 'stt' | 'llm') => void,
+    signal?: AbortSignal,
   ): Promise<TurnSubmissionResult> {
     return this.submitWith(
       { publicTokenHash },
+      ownerId,
+      'public',
       sessionId,
       clientTurnId,
       input,
       reservations,
       this.now(),
       onProviderCall,
+      signal,
     );
   }
 
   private async submitWith(
     access: { ownerId: string } | { publicTokenHash: string },
+    spendOwnerId: string,
+    spendMode: 'private' | 'public',
     sessionId: string,
     clientTurnId: string,
     input: SessionTurnInput,
     reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date; limit: number }>,
     now: Date,
     onProviderCall?: (provider: 'stt' | 'llm') => void,
+    signal?: AbortSignal,
   ): Promise<TurnSubmissionResult> {
+    if (signal?.aborted) {
+      throw new HttpError(499, 'REQUEST_CANCELLED', 'The request was cancelled');
+    }
     const inputHash = hashInput(input);
+    const spendReservation =
+      (await this.spendAccounting?.reserve(spendOwnerId, spendMode, now)) ?? null;
+    let providerAttempted = false;
+    const providerCallback = (provider: 'stt' | 'llm') => {
+      providerAttempted = true;
+      onProviderCall?.(provider);
+    };
+    try {
+      const begin = await this.sessions.beginTurn({
+        ...access,
+        sessionId,
+        clientTurnId,
+        inputHash,
+        inputKind: input.kind === 'audio' ? 'AUDIO' : 'TEXT',
+        inputText: input.kind === 'text' ? input.text : null,
+        now,
+        leaseUntil: new Date(now.getTime() + this.turnLeaseMs),
+        maxTurns: this.maxTurnsPerSession,
+        reservations,
+      });
 
-    const begin = await this.sessions.beginTurn({
-      ...access,
-      sessionId,
-      clientTurnId,
-      inputHash,
-      inputKind: input.kind === 'audio' ? 'AUDIO' : 'TEXT',
-      inputText: input.kind === 'text' ? input.text : null,
-      now,
-      leaseUntil: new Date(now.getTime() + this.turnLeaseMs),
-      maxTurns: this.maxTurnsPerSession,
-      reservations,
-    });
-
-    switch (begin.kind) {
-      case 'not_found':
-        throw notFound('Session not found');
-      case 'not_active':
-      case 'expired':
-        throw new HttpError(410, 'SESSION_EXPIRED', 'This session has ended');
-      case 'in_progress':
-        throw new HttpError(409, 'TURN_IN_PROGRESS', 'Another turn is in progress');
-      case 'conflict':
-        throw new HttpError(409, 'CONFLICT', 'clientTurnId was already used with different input');
-      case 'quota_exceeded':
-      case 'turn_limit':
-        throw new HttpError(429, 'QUOTA_EXCEEDED', 'Turn quota reached for this session');
-      case 'cached':
-        return this.cachedResult(begin.turn, now);
-      case 'started':
-        return this.runStartedTurn(
-          begin.turn,
-          {
-            agentId: begin.session.agentId,
-            mode: begin.session.mode,
-            expiresAt: begin.session.expiresAt,
-          },
-          begin.session.configSnapshot,
-          input,
-          now,
-          onProviderCall,
-        );
+      switch (begin.kind) {
+        case 'not_found':
+          throw notFound('Session not found');
+        case 'not_active':
+        case 'expired':
+          throw new HttpError(410, 'SESSION_EXPIRED', 'This session has ended');
+        case 'in_progress':
+          throw new HttpError(409, 'TURN_IN_PROGRESS', 'Another turn is in progress');
+        case 'conflict':
+          throw new HttpError(
+            409,
+            'CONFLICT',
+            'clientTurnId was already used with different input',
+          );
+        case 'quota_exceeded':
+        case 'turn_limit':
+          throw new HttpError(429, 'QUOTA_EXCEEDED', 'Turn quota reached for this session');
+        case 'cached': {
+          if (spendReservation) {
+            await this.spendAccounting!.release(spendReservation, this.now());
+          }
+          return await this.cachedResult(begin.turn, now);
+        }
+        case 'started': {
+          const result = await this.runStartedTurn(
+            begin.turn,
+            {
+              agentId: begin.session.agentId,
+              mode: begin.session.mode,
+              expiresAt: begin.session.expiresAt,
+            },
+            begin.session.configSnapshot,
+            input,
+            now,
+            providerCallback,
+            spendReservation,
+            signal,
+          );
+          if (spendReservation) {
+            const actualMicros = this.spendAccounting!.actualCostMicros(
+              input,
+              result.usage,
+              spendReservation,
+            );
+            await this.spendAccounting!.settle(spendReservation, actualMicros, this.now());
+          }
+          return result;
+        }
+      }
+    } catch (error) {
+      if (spendReservation) {
+        if (providerAttempted) {
+          await this.spendAccounting!.settle(
+            spendReservation,
+            spendReservation.reservedMicros,
+            this.now(),
+          );
+        } else {
+          await this.spendAccounting!.release(spendReservation, this.now());
+        }
+      }
+      throw error;
     }
   }
 
@@ -256,6 +321,8 @@ export class SessionsService {
     input: SessionTurnInput,
     startedNow: Date,
     onProviderCall?: (provider: 'stt' | 'llm') => void,
+    spendReservation?: SpendReservation | null,
+    signal?: AbortSignal,
   ): Promise<TurnSubmissionResult> {
     const config = agentConfigSchema.parse(snapshot);
     const instructions = buildSessionInstructions(config, startedNow);
@@ -295,6 +362,7 @@ export class SessionsService {
     }
 
     let result;
+    let providerAttempted = false;
     try {
       result = await runTurn(
         {
@@ -303,7 +371,10 @@ export class SessionsService {
           instructions,
           maxHistoryTurns: this.maxHistoryTurns,
           maxOutputTokens: this.maxModelOutputTokens,
-          onProviderCall,
+          onProviderCall: (provider) => {
+            providerAttempted = true;
+            onProviderCall?.(provider);
+          },
           tools: {
             definitions: tools.definitions,
             execute: (call, signal) => tools.execute(call, signal),
@@ -314,13 +385,19 @@ export class SessionsService {
           history,
           deadlineMs: this.turnDeadlineMs,
         },
+        signal,
       );
     } catch (error) {
       await tools.declineLatestOffer();
       const mapped = mapErrorToHttp(error);
       await this.sessions.finalizeTurnFailed(
         turn.id,
-        { inputText: failedInputText(input), errorCode: mapped.code },
+        {
+          inputText: failedInputText(input),
+          errorCode: mapped.code,
+          estimatedCostMicros:
+            providerAttempted && spendReservation ? BigInt(spendReservation.reservedMicros) : null,
+        },
         this.now(),
       );
       throw new HttpError(mapped.status, mapped.code, mapped.message);
@@ -334,7 +411,13 @@ export class SessionsService {
       await tools.declineLatestOffer();
       await this.sessions.finalizeTurnFailed(
         turn.id,
-        { inputText: result.transcription, errorCode: 'SESSION_EXPIRED' },
+        {
+          inputText: result.transcription,
+          errorCode: 'SESSION_EXPIRED',
+          estimatedCostMicros: spendReservation
+            ? BigInt(this.spendAccounting!.actualCostMicros(input, result.usage, spendReservation))
+            : null,
+        },
         finishedAt,
       );
       throw new HttpError(410, 'SESSION_EXPIRED', 'This session has ended');
@@ -351,6 +434,9 @@ export class SessionsService {
         backendMs: result.metrics.backendMs,
         inputTokens: result.usage?.inputTokens ?? null,
         outputTokens: result.usage?.outputTokens ?? null,
+        estimatedCostMicros: spendReservation
+          ? BigInt(this.spendAccounting!.actualCostMicros(input, result.usage, spendReservation))
+          : null,
       },
       finishedAt,
     );
@@ -448,10 +534,20 @@ function errorForCode(code: string | null): HttpError {
       return new HttpError(422, 'NO_SPEECH', 'No speech detected');
     case 'TURN_TIMEOUT':
       return new HttpError(504, 'TURN_TIMEOUT', 'The turn timed out');
+    case 'REQUEST_CANCELLED':
+      return new HttpError(499, 'REQUEST_CANCELLED', 'The request was cancelled');
     case 'INVALID_INPUT':
       return new HttpError(400, 'INVALID_INPUT', 'Invalid input');
+    case 'INPUT_TOO_LARGE':
+      return new HttpError(
+        413,
+        'INPUT_TOO_LARGE',
+        'Conversation exceeds the configured model input limit',
+      );
     case 'UNSUPPORTED_AUDIO':
       return new HttpError(415, 'UNSUPPORTED_AUDIO', 'Unsupported audio type');
+    case 'INVALID_AUDIO':
+      return new HttpError(422, 'INVALID_AUDIO', 'Audio could not be verified');
     case 'SESSION_EXPIRED':
       return new HttpError(410, 'SESSION_EXPIRED', 'This session has ended');
     case 'QUOTA_EXCEEDED':

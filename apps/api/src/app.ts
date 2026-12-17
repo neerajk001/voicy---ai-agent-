@@ -22,6 +22,7 @@ export interface CreateAppOptions {
   logger: Logger;
   apiRouter?: Router | null;
   publicRouter?: Router | null;
+  clerkWebhookRouter?: Router | null;
   clerkMiddleware?: RequestHandler | null;
   trustProxy?: boolean | number | string;
   appOrigin?: string;
@@ -35,6 +36,7 @@ export function createApp({
   logger,
   apiRouter,
   publicRouter,
+  clerkWebhookRouter,
   clerkMiddleware,
   trustProxy,
   appOrigin,
@@ -52,7 +54,7 @@ export function createApp({
     res.locals.requestId = requestId;
     res.setHeader(REQUEST_ID_HEADER, requestId);
 
-    if (isStateChanging(req.method)) {
+    if (isStateChanging(req.method) && req.path !== '/api/webhooks/clerk') {
       const origin = req.header('origin');
       if (origin && appOrigin && !sameOrigin(origin, appOrigin)) {
         next(new HttpError(403, 'CSRF_ORIGIN', 'Request origin is not allowed'));
@@ -89,6 +91,10 @@ export function createApp({
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     next();
   });
+
+  if (clerkWebhookRouter) {
+    app.use('/api/webhooks/clerk', clerkWebhookRouter);
+  }
 
   app.use(express.json({ limit: '64kb' }));
 

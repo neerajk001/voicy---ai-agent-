@@ -63,7 +63,10 @@ export class RetentionScheduler {
       return summary;
     } catch (error) {
       this.options.logger.error(
-        { errorType: error instanceof Error ? error.name : 'unknown' },
+        {
+          event: 'retention_run_failed',
+          errorType: error instanceof Error ? error.name : 'unknown',
+        },
         'retention run failed',
       );
       return null;

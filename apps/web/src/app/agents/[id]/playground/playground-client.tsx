@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { BookingContact, BookingReceipt, OfferDto } from '@voice/contracts';
 import Link from 'next/link';
-import { useCallback, useEffect, useReducer, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent } from 'react';
 
 import { BookingOfferCard } from '@/components/booking/booking-offer-card';
 import { MicButton } from '@/components/voice/mic-button';
@@ -45,6 +45,8 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
   const [offerBusy, setOfferBusy] = useState(false);
   const [offerError, setOfferError] = useState<string | null>(null);
   const [clockMs, setClockMs] = useState(() => Date.now());
+  const activeTurnController = useRef<AbortController | null>(null);
+  const turnGeneration = useRef(0);
   const agent = useQuery({
     queryKey: ['agent', agentId],
     queryFn: async () => getAgent(await getToken(), agentId),
@@ -99,25 +101,48 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
     });
   }, []);
 
+  const cancelPendingTurn = useCallback(() => {
+    turnGeneration.current += 1;
+    activeTurnController.current?.abort();
+    activeTurnController.current = null;
+  }, []);
+
   const handleRecorded = useCallback(
     async (audio: RecordedAudio) => {
       if (!session) {
         return;
       }
       dispatch({ type: 'STOP_AND_PROCESS' });
+      const controller = new AbortController();
+      cancelPendingTurn();
+      const generation = turnGeneration.current;
+      activeTurnController.current = controller;
       try {
+        const token = await getToken();
+        if (controller.signal.aborted || generation !== turnGeneration.current) {
+          return;
+        }
         const result = await submitAudioTurn(
-          await getToken(),
+          token,
           session.id,
           crypto.randomUUID(),
           audio.blob,
+          controller.signal,
         );
-        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        }
       } catch (error) {
-        handleError(error);
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          handleError(error);
+        }
+      } finally {
+        if (activeTurnController.current === controller) {
+          activeTurnController.current = null;
+        }
       }
     },
-    [finishTurn, getToken, handleError, session],
+    [cancelPendingTurn, finishTurn, getToken, handleError, session],
   );
 
   const recorder = useRecorder({
@@ -135,6 +160,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
   const busy = status === 'REQUESTING_MIC' || status === 'RECORDING' || status === 'PROCESSING';
 
   const handleStartSession = useCallback(async () => {
+    cancelPendingTurn();
     setStarting(true);
     setSessionError(null);
     try {
@@ -156,9 +182,10 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
     } finally {
       setStarting(false);
     }
-  }, [agentId, getToken]);
+  }, [agentId, cancelPendingTurn, getToken]);
 
   const handleEndSession = useCallback(async () => {
+    cancelPendingTurn();
     recorder.cancel();
     cancelSpeech();
     dispatch({ type: 'END' });
@@ -172,7 +199,7 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
     setSessionEnded(true);
     setOffer(null);
     setOfferError(null);
-  }, [cancelSpeech, getToken, recorder, session]);
+  }, [cancelPendingTurn, cancelSpeech, getToken, recorder, session]);
 
   const handleTextSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>) => {
@@ -184,20 +211,47 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
       cancelSpeech();
       dispatch({ type: 'TEXT_SUBMIT' });
       setInput('');
+      const controller = new AbortController();
+      cancelPendingTurn();
+      const generation = turnGeneration.current;
+      activeTurnController.current = controller;
       try {
+        const token = await getToken();
+        if (controller.signal.aborted || generation !== turnGeneration.current) {
+          return;
+        }
         const result = await submitTextTurn(
-          await getToken(),
+          token,
           session.id,
           crypto.randomUUID(),
           text,
+          controller.signal,
         );
-        finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          finishTurn(result.transcription, result.reply, result.offer, result.remainingTurns);
+        }
       } catch (error) {
-        setInput(text);
-        handleError(error);
+        if (!controller.signal.aborted && generation === turnGeneration.current) {
+          setInput(text);
+          handleError(error);
+        }
+      } finally {
+        if (activeTurnController.current === controller) {
+          activeTurnController.current = null;
+        }
       }
     },
-    [busy, cancelSpeech, finishTurn, getToken, handleError, input, session, sessionActive],
+    [
+      busy,
+      cancelPendingTurn,
+      cancelSpeech,
+      finishTurn,
+      getToken,
+      handleError,
+      input,
+      session,
+      sessionActive,
+    ],
   );
 
   const handleStartRecording = useCallback(async () => {
@@ -218,6 +272,14 @@ export function PlaygroundClient({ agentId }: { agentId: string }) {
     const timer = window.setInterval(() => setClockMs(Date.now()), 1_000);
     return () => window.clearInterval(timer);
   }, [session, sessionEnded, sessionExpired]);
+
+  useEffect(
+    () => () => {
+      turnGeneration.current += 1;
+      activeTurnController.current?.abort();
+    },
+    [],
+  );
 
   const handleConfirm = useCallback(
     async (contact: BookingContact) => {

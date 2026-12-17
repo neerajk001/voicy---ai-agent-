@@ -23,7 +23,10 @@ export async function runTurn(
   const timeoutSignal = AbortSignal.timeout(request.deadlineMs);
   const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
 
+  throwIfRequestCancelled(externalSignal);
+
   const transcription = await transcribeInput(deps, request, signal, timeoutSignal, externalSignal);
+  throwIfRequestCancelled(externalSignal);
   const sttMs = Math.round(performance.now() - startedAt);
 
   const history = buildHistory(request.history, deps.maxHistoryTurns);
@@ -55,11 +58,10 @@ export async function runTurn(
     hasUsage = true;
   };
 
-  const callModel = async (operation: () => Promise<ModelStep>) => {
+  const callModel = async (operation: (onProviderCall: () => void) => Promise<ModelStep>) => {
     const started = performance.now();
     try {
-      deps.onProviderCall?.('llm');
-      return await operation();
+      return await operation(() => deps.onProviderCall?.('llm'));
     } catch (error) {
       throw toTurnError(error, timeoutSignal, externalSignal);
     } finally {
@@ -67,7 +69,9 @@ export async function runTurn(
     }
   };
 
-  let step = await callModel(() => deps.llm.start(modelRequest, signal));
+  let step = await callModel((onProviderCall) =>
+    deps.llm.start(modelRequest, signal, onProviderCall),
+  );
   recordUsage(step);
   llmCalls += 1;
 
@@ -87,6 +91,7 @@ export async function runTurn(
     for (const call of step.calls) {
       try {
         const result = await deps.tools.execute(call, signal);
+        throwIfRequestCancelled(externalSignal);
         results.push({ callId: call.id, name: call.name, result });
       } catch (error) {
         throw toTurnError(error, timeoutSignal, externalSignal);
@@ -96,7 +101,9 @@ export async function runTurn(
     toolCalls += step.calls.length;
 
     const currentStep = step;
-    step = await callModel(() => deps.llm.continue(currentStep, results, signal));
+    step = await callModel((onProviderCall) =>
+      deps.llm.continue(currentStep, results, signal, onProviderCall),
+    );
     recordUsage(step);
     llmCalls += 1;
   }
@@ -105,6 +112,7 @@ export async function runTurn(
   if (reply.length === 0) {
     throw new EngineError('EMPTY_REPLY', 'The model returned an empty reply');
   }
+  throwIfRequestCancelled(externalSignal);
 
   return {
     transcription: transcription.text,
@@ -159,6 +167,9 @@ function toTurnError(
   timeoutSignal: AbortSignal,
   externalSignal: AbortSignal | undefined,
 ): EngineError {
+  if (externalSignal?.aborted) {
+    return new EngineError('REQUEST_CANCELLED', 'The request was cancelled', { cause: error });
+  }
   if (isEngineError(error)) {
     return error;
   }
@@ -169,6 +180,12 @@ function toTurnError(
     return new EngineError('TURN_TIMEOUT', 'The turn was aborted', { cause: error });
   }
   return new EngineError('PROVIDER_ERROR', 'A provider call failed', { cause: error });
+}
+
+function throwIfRequestCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new EngineError('REQUEST_CANCELLED', 'The request was cancelled');
+  }
 }
 
 function isAbortError(error: unknown): boolean {

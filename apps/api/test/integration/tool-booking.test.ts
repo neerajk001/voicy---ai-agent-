@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { addLocalDays, localDateTimeToUtc, todayInTimeZone } from '@voice/contracts';
+import {
+  PUBLIC_NOTICE_VERSION,
+  addLocalDays,
+  localDateTimeToUtc,
+  todayInTimeZone,
+} from '@voice/contracts';
 import { PrismaClient } from '@voice/db';
 import type { LLMProvider, ModelStep, ToolResult } from '@voice/engine';
 import request from 'supertest';
@@ -113,7 +118,7 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "UsageBucket", "Agent", "User" CASCADE',
+      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "SpendReservation", "UsageBucket", "Agent", "User" CASCADE',
     );
   });
 
@@ -168,7 +173,7 @@ describe.skipIf(!TEST_DATABASE_URL)('booking and tool integration', () => {
         status: 'ACTIVE',
         tokenHash: token.hash,
         consentAt: new Date(),
-        noticeVersion: '1',
+        noticeVersion: PUBLIC_NOTICE_VERSION,
         expiresAt: new Date(Date.now() + 5 * 60_000),
       },
     });

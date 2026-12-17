@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   AppointmentNotificationScheduler,
@@ -36,19 +36,22 @@ function repository(items: AppointmentNotificationRecord[]): AppointmentNotifica
   sent: string[];
   skipped: string[];
   failed: string[];
+  failureDetails: string[];
 } {
   return {
     sent: [],
     skipped: [],
     failed: [],
+    failureDetails: [],
     async claimDue() {
       return items;
     },
     async markSent(id) {
       this.sent.push(id);
     },
-    async markFailed(id) {
+    async markFailed(id, _claimToken, _attempts, error) {
       this.failed.push(id);
+      this.failureDetails.push(error);
     },
     async markSkipped(id) {
       this.skipped.push(id);
@@ -119,20 +122,31 @@ describe('AppointmentNotificationScheduler', () => {
 
   it('records provider failures for bounded retry handling', async () => {
     const repo = repository([notification({ attempts: 2 })]);
+    const errorLog = vi.fn();
     const provider: EmailProvider = {
       send: async () => {
-        throw new Error('provider unavailable');
+        throw new Error('SMTP_PASSWORD=do-not-log');
       },
     };
     const scheduler = new AppointmentNotificationScheduler({
       repository: repo,
       provider,
       intervalMs: 60_000,
-      logger,
+      logger: { info: () => undefined, warn: () => undefined, error: errorLog } as never,
     });
 
     await expect(scheduler.runOnce()).resolves.toBe(1);
     expect(repo.failed).toEqual(['notification-1']);
+    expect(repo.failureDetails).toEqual(['email provider failure (Error)']);
+    expect(errorLog).toHaveBeenCalledWith(
+      expect.objectContaining({
+        event: 'appointment_notification_failed',
+        notificationId: 'notification-1',
+        failureCode: 'Error',
+      }),
+      'appointment notification delivery failed',
+    );
+    expect(JSON.stringify(errorLog.mock.calls)).not.toContain('do-not-log');
   });
 
   it('contains repository failures so a scheduler tick does not reject unhandled', async () => {

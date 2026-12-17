@@ -71,6 +71,35 @@ describe('runTurn text path', () => {
       code: 'INVALID_INPUT',
     });
   });
+
+  it('propagates request cancellation and does not return a successful turn', async () => {
+    let signalReady: (() => void) | undefined;
+    const started = new Promise<void>((resolve) => {
+      signalReady = resolve;
+    });
+    const llm: LLMProvider = {
+      mode: 'mock',
+      async start(_request, signal) {
+        signalReady?.();
+        return new Promise<ModelStep>((_resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true },
+          );
+        });
+      },
+      async continue() {
+        throw new Error('No continuation expected');
+      },
+    };
+    const controller = new AbortController();
+    const pending = runTurn(deps({ llm }), textTurn('hello'), controller.signal);
+    await started;
+    controller.abort();
+
+    await expect(pending).rejects.toMatchObject({ code: 'REQUEST_CANCELLED' });
+  });
 });
 
 describe('runTurn audio path', () => {

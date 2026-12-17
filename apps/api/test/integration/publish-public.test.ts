@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
+import { PUBLIC_NOTICE_VERSION } from '@voice/contracts';
 import { PrismaClient } from '@voice/db';
 import type { LLMProvider } from '@voice/engine';
 import request from 'supertest';
@@ -8,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { buildIntegrationApp, countingLlm } from './test-app.js';
 
 const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
-const NOTICE = '1';
+const NOTICE = PUBLIC_NOTICE_VERSION;
 
 describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () => {
   let prisma: PrismaClient;
@@ -21,7 +22,7 @@ describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () 
 
   beforeEach(async () => {
     await prisma.$executeRawUnsafe(
-      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "UsageBucket", "Agent", "User" CASCADE',
+      'TRUNCATE TABLE "Appointment", "BookingOffer", "Slot", "Turn", "ToolExecution", "Session", "SpendReservation", "UsageBucket", "Agent", "User" CASCADE',
     );
   });
 
@@ -86,7 +87,7 @@ describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () 
 
     const wrongNotice = await request(app)
       .post(`/api/v1/public/agents/${slug}/sessions`)
-      .send({ consent: true, noticeVersion: '2' });
+      .send({ consent: true, noticeVersion: '1' });
     expect(wrongNotice.status).toBe(400);
 
     const started = await startPublic(slug);
@@ -446,6 +447,7 @@ describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () 
   it('rejects turns beyond the process concurrency limit', async () => {
     let release!: () => void;
     let enteredResolve!: () => void;
+    let providerCalls = 0;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -455,6 +457,7 @@ describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () 
     const blocking: LLMProvider = {
       mode: 'mock',
       async start() {
+        providerCalls += 1;
         enteredResolve();
         await gate;
         return { text: 'late reply', calls: [], continuation: null };
@@ -498,6 +501,14 @@ describe.skipIf(!TEST_DATABASE_URL)('publish and public access integration', () 
 
     release();
     expect((await firstTurn).status).toBe(200);
+
+    const recovered = await request(local)
+      .post(`/api/v1/sessions/${secondSession.body.data.sessionId as string}/turns`)
+      .set('authorization', `Bearer ${secondSession.body.data.sessionToken as string}`)
+      .send({ clientTurnId: randomUUID(), text: 'after capacity recovers' });
+
+    expect(recovered.status).toBe(200);
+    expect(providerCalls).toBe(2);
   });
 
   it('blocks publishing with mock AI in production', async () => {

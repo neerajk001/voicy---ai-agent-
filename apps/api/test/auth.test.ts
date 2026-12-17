@@ -17,6 +17,7 @@ function buildAuthApp(options: { mode: 'clerk' | 'test'; clerkConfigured: boolea
     async deleteOwner() {
       return true;
     },
+    async deleteByClerkId() {},
   };
   const app = express();
   app.use(createOwnerAuth({ ...options, users }));

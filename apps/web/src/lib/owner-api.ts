@@ -165,10 +165,12 @@ export function submitTextTurn(
   sessionId: string,
   clientTurnId: string,
   text: string,
+  signal?: AbortSignal,
 ): Promise<TurnSubmissionResult> {
   return ownerFetch<TurnSubmissionResult>(token, `/sessions/${sessionId}/turns`, {
     method: 'POST',
     body: JSON.stringify({ clientTurnId, text }),
+    signal,
   });
 }
 
@@ -177,6 +179,7 @@ export async function submitAudioTurn(
   sessionId: string,
   clientTurnId: string,
   audio: Blob,
+  signal?: AbortSignal,
 ): Promise<TurnSubmissionResult> {
   const form = new FormData();
   form.append('clientTurnId', clientTurnId);
@@ -185,6 +188,7 @@ export async function submitAudioTurn(
     method: 'POST',
     headers: authHeaders(token),
     body: form,
+    signal,
   });
   return parseResponse<TurnSubmissionResult>(response);
 }

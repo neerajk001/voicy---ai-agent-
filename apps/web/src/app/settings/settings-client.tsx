@@ -182,7 +182,8 @@ export function SettingsClient() {
             Usage and spend
           </h2>
           <p className="text-sm text-neutral-600">
-            Last 30 days across your agents. Spend is an estimate based on recorded provider usage.
+            Turn and token totals cover the selected period. Budget cards show the current UTC day
+            and month.
           </p>
         </div>
         {usage.isPending ? <p className="text-sm text-neutral-500">Loading usage…</p> : null}
@@ -208,6 +209,11 @@ export function SettingsClient() {
                 label="Public reserved"
                 value={formatMicros(usage.data.publicReservedMicros)}
               />
+              <Metric label="Private actual" value={formatMicros(usage.data.privateActualMicros)} />
+              <Metric
+                label="Private reserved"
+                value={formatMicros(usage.data.privateReservedMicros)}
+              />
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <QuotaCard label="Private turns today" quota={usage.data.privateDailyTurns} />
@@ -216,6 +222,10 @@ export function SettingsClient() {
             <div className="grid gap-3 sm:grid-cols-2">
               <SpendCard label="Public spend today" spend={usage.data.publicDailySpend} />
               <SpendCard label="Public spend this month" spend={usage.data.publicMonthlySpend} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <SpendCard label="Private spend today" spend={usage.data.privateDailySpend} />
+              <SpendCard label="Private spend this month" spend={usage.data.privateMonthlySpend} />
             </div>
           </>
         ) : null}

@@ -8,7 +8,6 @@ import {
   type PublicAgentDisplay,
   type PublicSessionCreated,
 } from '@voice/contracts';
-import { DEFAULT_MAX_LLM_CALLS_PER_TURN } from '@voice/engine';
 
 import type { AgentsRepository } from '../../adapters/repositories/agents.js';
 import type {
@@ -27,7 +26,6 @@ import {
   hashToken,
   windowFor10Minutes,
   windowForDay,
-  windowForMonth,
 } from './tokens.js';
 
 export interface PublicServiceOptions {
@@ -47,17 +45,6 @@ export interface PublicServiceOptions {
   bookingConfirmsPerDay: number;
   appointmentActionsPer10Min: number;
   globalTurnsPerDay: number;
-  aiMode: 'mock' | 'live';
-  dailyBudgetUsdMicros: number;
-  monthlyBudgetUsdMicros: number;
-  maxModelInputTokens?: number;
-  maxModelOutputTokens?: number;
-  maxAudioSeconds?: number;
-  llmInputUsdMicrosPerMillion?: number;
-  llmOutputUsdMicrosPerMillion?: number;
-  sttUsdMicrosPerMinute?: number;
-  ownerDailyBudgetUsdMicros?: number;
-  ownerMonthlyBudgetUsdMicros?: number;
   now?: () => Date;
 }
 
@@ -77,71 +64,7 @@ export class PublicService {
   }
 
   assertSpendConfigured(): void {
-    if (
-      this.options.aiMode === 'live' &&
-      (this.options.dailyBudgetUsdMicros <= 0 || this.options.monthlyBudgetUsdMicros <= 0)
-    ) {
-      throw new HttpError(429, 'QUOTA_EXCEEDED', 'Live public budget is not configured');
-    }
-  }
-
-  perTurnReservationMicros(): number {
-    const inputPrice = this.options.llmInputUsdMicrosPerMillion ?? 0;
-    const outputPrice = this.options.llmOutputUsdMicrosPerMillion ?? 0;
-    const sttPrice = this.options.sttUsdMicrosPerMinute ?? 0;
-    const inputTokens = this.options.maxModelInputTokens ?? 8_000;
-    const outputTokens = this.options.maxModelOutputTokens ?? 256;
-    const audioSeconds = this.options.maxAudioSeconds ?? 30;
-    const llmInputMicros = Math.ceil((inputTokens * inputPrice) / 1_000_000);
-    const llmOutputMicros = Math.ceil((outputTokens * outputPrice) / 1_000_000);
-    const sttMicros = Math.ceil((audioSeconds * sttPrice) / 60);
-    return DEFAULT_MAX_LLM_CALLS_PER_TURN * (llmInputMicros + llmOutputMicros) + sttMicros;
-  }
-
-  private async reserveSpendBudget(now: Date, ownerId: string): Promise<SpendReservation> {
-    const micros = this.perTurnReservationMicros();
-    if (micros <= 0) {
-      throw new HttpError(429, 'QUOTA_EXCEEDED', 'Live public pricing is not configured');
-    }
-    const reservations: SpendScope[] = [
-      {
-        scopeKey: 'spend-daily',
-        windowKind: 'day',
-        windowStart: windowForDay(now),
-        limit: this.options.dailyBudgetUsdMicros,
-      },
-      {
-        scopeKey: 'spend-monthly',
-        windowKind: 'month',
-        windowStart: windowForMonth(now),
-        limit: this.options.monthlyBudgetUsdMicros,
-      },
-    ];
-    if ((this.options.ownerDailyBudgetUsdMicros ?? 0) > 0) {
-      reservations.push({
-        scopeKey: `spend-owner-daily:${ownerId}`,
-        windowKind: 'day',
-        windowStart: windowForDay(now),
-        limit: this.options.ownerDailyBudgetUsdMicros ?? 0,
-      });
-    }
-    if ((this.options.ownerMonthlyBudgetUsdMicros ?? 0) > 0) {
-      reservations.push({
-        scopeKey: `spend-owner-monthly:${ownerId}`,
-        windowKind: 'month',
-        windowStart: windowForMonth(now),
-        limit: this.options.ownerMonthlyBudgetUsdMicros ?? 0,
-      });
-    }
-    const allowed = await this.options.usage.reserveMicrosAcrossScopes({
-      reservations,
-      micros,
-      now,
-    });
-    if (!allowed) {
-      throw new HttpError(429, 'QUOTA_EXCEEDED', 'Daily or monthly live budget exhausted');
-    }
-    return { micros, reservations };
+    this.options.sessionsService.assertSpendConfigured('public');
   }
 
   async getDisplay(slug: string): Promise<PublicAgentDisplay> {
@@ -206,125 +129,47 @@ export class PublicService {
     ip: string,
     clientTurnId: string,
     input: SessionTurnInput,
+    signal?: AbortSignal,
   ): Promise<Awaited<ReturnType<SessionsService['submitPublicTurn']>>> {
     this.assertEnabled();
     this.assertSpendConfigured();
     const now = this.now();
     const ipHash = hashIp(ip, this.options.hmacSecret);
-    const reservation =
-      this.options.aiMode === 'live' ? await this.reserveSpendBudget(now, session.ownerId) : null;
-    let settled = false;
-    let providerAttempted = false;
-    try {
-      const result = await this.options.sessionsService.submitPublicTurn(
-        session.id,
-        session.tokenHash,
-        [
-          {
-            scopeKey: `public-ip-turn:${ipHash}`,
-            windowKind: 'day',
-            windowStart: windowForDay(now),
-            limit: this.options.ipTurnsPerDay,
-          },
-          {
-            scopeKey: `public-agent:${session.agentId}`,
-            windowKind: 'day',
-            windowStart: windowForDay(now),
-            limit: this.options.agentTurnsPerDay,
-          },
-          {
-            scopeKey: `public-owner:${session.ownerId}`,
-            windowKind: 'day',
-            windowStart: windowForDay(now),
-            limit: this.options.ownerTurnsPerDay,
-          },
-          {
-            scopeKey: 'global',
-            windowKind: 'day',
-            windowStart: windowForDay(now),
-            limit: this.options.globalTurnsPerDay,
-          },
-        ],
-        clientTurnId,
-        input,
-        () => {
-          providerAttempted = true;
+    return this.options.sessionsService.submitPublicTurn(
+      session.id,
+      session.tokenHash,
+      session.ownerId,
+      [
+        {
+          scopeKey: `public-ip-turn:${ipHash}`,
+          windowKind: 'day',
+          windowStart: windowForDay(now),
+          limit: this.options.ipTurnsPerDay,
         },
-      );
-      if (reservation && result.cached) {
-        await this.releaseSpendReservations(reservation.reservations, reservation.micros, now);
-        settled = true;
-      } else if (reservation) {
-        const actual = this.actualCostMicros(input, result.usage, reservation.micros);
-        await this.reconcileSpendReservations(reservation, actual, now);
-        settled = true;
-      }
-      return result;
-    } catch (error) {
-      if (reservation && !settled) {
-        if (providerAttempted) {
-          // A lost/error response may still represent billable provider work.
-          await this.reconcileSpendReservations(reservation, reservation.micros, now);
-        } else {
-          await this.releaseSpendReservations(reservation.reservations, reservation.micros, now);
-        }
-      }
-      throw error;
-    }
-  }
-
-  private actualCostMicros(
-    input: SessionTurnInput,
-    usage: { inputTokens: number; outputTokens: number } | undefined,
-    reservedMicros: number,
-  ): number {
-    if (!usage) {
-      return reservedMicros;
-    }
-    const inputPrice = this.options.llmInputUsdMicrosPerMillion ?? 0;
-    const outputPrice = this.options.llmOutputUsdMicrosPerMillion ?? 0;
-    const llmMicros =
-      Math.ceil((usage.inputTokens * inputPrice) / 1_000_000) +
-      Math.ceil((usage.outputTokens * outputPrice) / 1_000_000);
-    // The current turn input does not retain a trusted decoded duration. Keep the
-    // reserved STT component for audio until duration is carried through the API.
-    const sttMicros =
-      input.kind === 'audio' ? reservedMicros - this.perTurnLlmReservationMicros() : 0;
-    return Math.max(0, llmMicros + Math.max(0, sttMicros));
-  }
-
-  private perTurnLlmReservationMicros(): number {
-    const inputPrice = this.options.llmInputUsdMicrosPerMillion ?? 0;
-    const outputPrice = this.options.llmOutputUsdMicrosPerMillion ?? 0;
-    return (
-      DEFAULT_MAX_LLM_CALLS_PER_TURN *
-      (Math.ceil(((this.options.maxModelInputTokens ?? 8_000) * inputPrice) / 1_000_000) +
-        Math.ceil(((this.options.maxModelOutputTokens ?? 256) * outputPrice) / 1_000_000))
+        {
+          scopeKey: `public-agent:${session.agentId}`,
+          windowKind: 'day',
+          windowStart: windowForDay(now),
+          limit: this.options.agentTurnsPerDay,
+        },
+        {
+          scopeKey: `public-owner:${session.ownerId}`,
+          windowKind: 'day',
+          windowStart: windowForDay(now),
+          limit: this.options.ownerTurnsPerDay,
+        },
+        {
+          scopeKey: 'global',
+          windowKind: 'day',
+          windowStart: windowForDay(now),
+          limit: this.options.globalTurnsPerDay,
+        },
+      ],
+      clientTurnId,
+      input,
+      undefined,
+      signal,
     );
-  }
-
-  private async releaseSpendReservations(
-    reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date }>,
-    micros: number,
-    now: Date,
-  ): Promise<void> {
-    await this.options.usage.releaseMicrosAcrossScopes({ reservations, micros, now });
-  }
-
-  private async reconcileSpendReservations(
-    reservation: {
-      micros: number;
-      reservations: Array<{ scopeKey: string; windowKind: string; windowStart: Date }>;
-    },
-    actualMicros: number,
-    now: Date,
-  ): Promise<void> {
-    await this.options.usage.reconcileMicrosAcrossScopes({
-      reservations: reservation.reservations,
-      reservedMicros: reservation.micros,
-      actualMicros,
-      now,
-    });
   }
 
   async endSession(session: SessionPublicRecord): Promise<void> {
@@ -452,18 +297,6 @@ function verifyBookingManageToken(
   } catch {
     return false;
   }
-}
-
-interface SpendScope {
-  scopeKey: string;
-  windowKind: string;
-  windowStart: Date;
-  limit: number;
-}
-
-interface SpendReservation {
-  micros: number;
-  reservations: SpendScope[];
 }
 
 function toDisplay(agent: AgentSummarySource, config: AgentConfig): PublicAgentDisplay {

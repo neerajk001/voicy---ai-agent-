@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   RetentionService,
@@ -92,6 +92,27 @@ describe('RetentionService', () => {
 });
 
 describe('RetentionScheduler', () => {
+  it('emits a structured alert event when a retention run fails', async () => {
+    const errorLog = vi.fn();
+    const service = {
+      run: async () => {
+        throw new Error('database unavailable');
+      },
+    };
+    const scheduler = new RetentionScheduler({
+      service: service as never,
+      intervalMs: 60_000,
+      logger: { info: () => undefined, warn: () => undefined, error: errorLog } as never,
+    });
+
+    await expect(scheduler.runOnce()).resolves.toBeNull();
+
+    expect(errorLog).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'retention_run_failed', errorType: 'Error' }),
+      'retention run failed',
+    );
+  });
+
   it('waits for an active retention run before stopping', async () => {
     let releaseRun: () => void = () => {};
     let markStarted: () => void = () => {};
